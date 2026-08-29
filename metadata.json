@@ -1,0 +1,7 @@
+{
+  "name": "LucidLog",
+  "description": "Production-grade, zero-trust AI cognitive journaling platform with multi-tenant isolation, Google authentication, and Gemini thought partnership.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

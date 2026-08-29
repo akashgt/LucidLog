@@ -1,0 +1,116 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Security Primitives and Hardened Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Entity Validators
+    function isValidUser(data, userId) {
+      return data.userId == userId &&
+             data.userId is string &&
+             data.email is string &&
+             data.email.size() <= 254 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidSession(data, userId) {
+      return data.id is string &&
+             data.userId == userId &&
+             data.status in ['active', 'completed', 'archived'] &&
+             (!('title' in data) || (data.title is string && data.title.size() <= 200)) &&
+             (!('summary' in data) || (data.summary is string && data.summary.size() <= 1000)) &&
+             (!('tags' in data) || (data.tags is list && data.tags.size() <= 10)) &&
+             (!('sentimentScore' in data) || (data.sentimentScore is number && data.sentimentScore >= -1.0 && data.sentimentScore <= 1.0)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data, userId, sessionId) {
+      return data.id is string &&
+             data.sessionId == sessionId &&
+             data.userId == userId &&
+             data.role in ['user', 'model', 'system'] &&
+             data.content is string &&
+             data.content.size() <= 8000 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidPrompt(data, userId) {
+      return data.id is string &&
+             data.userId == userId &&
+             data.promptText is string &&
+             data.promptText.size() <= 500 &&
+             data.category is string &&
+             data.category.size() <= 64 &&
+             data.createdAt is timestamp;
+    }
+
+    // User Root Document Isolation
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false; // Users cannot list other user profiles
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUser(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidUser(incoming(), userId) &&
+                    incoming().userId == existing().userId &&
+                    incoming().createdAt == existing().createdAt;
+      allow delete: if isOwner(userId) && isValidId(userId); // Supports Right to be Forgotten
+
+      // Subcollection: Journal Sessions
+      match /sessions/{sessionId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) &&
+                      isValidSession(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) &&
+                      isValidSession(incoming(), userId) &&
+                      incoming().userId == existing().userId &&
+                      incoming().id == existing().id &&
+                      incoming().createdAt == existing().createdAt;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(sessionId);
+
+        // Subcollection: Messages in Session
+        match /messages/{messageId} {
+          allow get, list: if isOwner(userId) && isValidId(userId) && isValidId(sessionId);
+          allow create: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && isValidId(messageId) &&
+                        isValidMessage(incoming(), userId, sessionId);
+          allow update: if false; // Messages are immutable audit turns
+          allow delete: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && isValidId(messageId);
+        }
+      }
+
+      // Subcollection: Blank-Page Starter Prompts
+      match /prompts/{promptId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(promptId) &&
+                      isValidPrompt(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(promptId) &&
+                      isValidPrompt(incoming(), userId) &&
+                      incoming().userId == existing().userId;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(promptId);
+      }
+    }
+  }
+}
