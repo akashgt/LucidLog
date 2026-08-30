@@ -6,6 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
+import { NeuralTelemetryProvider } from './context/NeuralTelemetryContext';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { DashboardView } from './components/DashboardView';
@@ -190,7 +191,6 @@ const MainAppLayout: React.FC = () => {
   };
 
   const handleDeleteSession = async (sessionId: string) => {
-    if (!window.confirm('Are you sure you want to permanently delete this LucidLog entry?')) return;
     setSessions((prev) => prev.filter((s) => s.id !== sessionId));
 
     try {
@@ -201,6 +201,26 @@ const MainAppLayout: React.FC = () => {
       });
     } catch (err) {
       console.error('Failed to delete session:', err);
+    }
+  };
+
+  const handleDeleteMultipleSessions = async (sessionIds: string[]) => {
+    if (!sessionIds || sessionIds.length === 0) return;
+    const idSet = new Set(sessionIds);
+    setSessions((prev) => prev.filter((s) => !idSet.has(s.id)));
+
+    try {
+      const token = await getIdToken();
+      await fetch('/api/sessions/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token || 'demo-jwt-token'}`,
+        },
+        body: JSON.stringify({ ids: sessionIds }),
+      });
+    } catch (err) {
+      console.error('Failed to bulk delete sessions:', err);
     }
   };
 
@@ -530,7 +550,9 @@ const MainAppLayout: React.FC = () => {
                 <NewJournalView
                   sessionToEdit={sessionToEdit}
                   initialPrompt={initialPromptForNew}
+                  preferences={preferences}
                   onSaveSession={handleSaveSession}
+                  onDeleteSession={handleDeleteSession}
                   onBack={() => setActiveTab('history')}
                   onSelectTab={setActiveTab}
                 />
@@ -548,6 +570,7 @@ const MainAppLayout: React.FC = () => {
                   onToggleFavorite={handleToggleFavorite}
                   onTogglePin={handleTogglePin}
                   onDeleteSession={handleDeleteSession}
+                  onDeleteMultipleSessions={handleDeleteMultipleSessions}
                   onExportAll={handleExportAll}
                   searchQuery={searchQuery}
                   onSearchChange={setSearchQuery}
@@ -640,7 +663,9 @@ export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <MainAppLayout />
+        <NeuralTelemetryProvider>
+          <MainAppLayout />
+        </NeuralTelemetryProvider>
       </AuthProvider>
     </ThemeProvider>
   );

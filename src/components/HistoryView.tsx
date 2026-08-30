@@ -13,6 +13,8 @@ import {
   CheckSquare,
   Square,
   Archive,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 import { JournalSession } from '../types/journal';
 import { MOOD_OPTIONS } from '../data/reflectionBlueprints';
@@ -24,6 +26,7 @@ interface HistoryViewProps {
   onToggleFavorite: (id: string) => void;
   onTogglePin: (id: string) => void;
   onDeleteSession: (id: string) => void;
+  onDeleteMultipleSessions?: (ids: string[]) => void;
   onExportAll: (format: 'json' | 'markdown') => void;
   onSelectTab: (tab: any) => void;
 }
@@ -35,6 +38,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   onToggleFavorite,
   onTogglePin,
   onDeleteSession,
+  onDeleteMultipleSessions,
   onExportAll,
   onSelectTab,
 }) => {
@@ -46,6 +50,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'words'>('newest');
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [sessionPendingDelete, setSessionPendingDelete] = useState<JournalSession | null>(null);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
 
   // Collect all unique tags
   const allTagsWithCount = React.useMemo(() => {
@@ -110,6 +117,24 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     } else {
       setSelectedIds([...selectedIds, id]);
     }
+  };
+
+  const handleConfirmSingleDelete = () => {
+    if (!sessionPendingDelete) return;
+    onDeleteSession(sessionPendingDelete.id);
+    setSelectedIds((prev) => prev.filter((id) => id !== sessionPendingDelete.id));
+    setSessionPendingDelete(null);
+  };
+
+  const handleConfirmBulkDelete = () => {
+    if (selectedIds.length === 0) return;
+    if (onDeleteMultipleSessions) {
+      onDeleteMultipleSessions(selectedIds);
+    } else {
+      selectedIds.forEach((id) => onDeleteSession(id));
+    }
+    setSelectedIds([]);
+    setShowBulkDeleteModal(false);
   };
 
   const formatDate = (timestamp: number | string) => {
@@ -295,14 +320,15 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         </div>
       )}
 
-      {/* Select All Bar */}
+      {/* Select All & Bulk Action Bar */}
       {filteredSessions.length > 0 && (
-        <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 px-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400 px-1 py-1 bg-zinc-50 dark:bg-zinc-900/50 rounded-lg border border-zinc-200/60 dark:border-zinc-800/60">
           <button
+            id="history-select-all-btn"
             onClick={handleToggleSelectAll}
-            className="flex items-center gap-2 font-medium hover:text-zinc-900 dark:hover:text-zinc-200 transition cursor-pointer"
+            className="flex items-center gap-2 font-medium hover:text-zinc-900 dark:hover:text-zinc-200 transition cursor-pointer px-2 py-1"
           >
-            {selectedIds.length === filteredSessions.length ? (
+            {selectedIds.length === filteredSessions.length && filteredSessions.length > 0 ? (
               <CheckSquare className="w-4 h-4 text-indigo-600" />
             ) : (
               <Square className="w-4 h-4 text-zinc-400" />
@@ -311,7 +337,25 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           </button>
 
           {selectedIds.length > 0 && (
-            <span>{selectedIds.length} entries selected</span>
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                {selectedIds.length} selected
+              </span>
+              <button
+                id="bulk-delete-sessions-btn"
+                onClick={() => setShowBulkDeleteModal(true)}
+                className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-red-500 hover:bg-red-600 text-white font-semibold text-xs transition cursor-pointer shadow-2xs"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Selected ({selectedIds.length})</span>
+              </button>
+              <button
+                onClick={() => setSelectedIds([])}
+                className="text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 px-2 py-1 cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -388,6 +432,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   {/* Card Quick Actions */}
                   <div className="flex items-center gap-1 shrink-0">
                     <button
+                      id={`favorite-session-btn-${session.id}`}
                       onClick={() => onToggleFavorite(session.id)}
                       title={session.isFavorite ? 'Remove favorite' : 'Add to favorites'}
                       className="p-1.5 rounded-lg text-zinc-400 hover:text-amber-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
@@ -400,6 +445,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     </button>
 
                     <button
+                      id={`pin-session-btn-${session.id}`}
                       onClick={() => onTogglePin(session.id)}
                       title={session.isPinned ? 'Unpin' : 'Pin to top'}
                       className="p-1.5 rounded-lg text-zinc-400 hover:text-indigo-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
@@ -412,6 +458,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     </button>
 
                     <button
+                      id={`edit-session-btn-${session.id}`}
                       onClick={() => onOpenSession(session)}
                       title="Edit LucidLog"
                       className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
@@ -420,9 +467,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     </button>
 
                     <button
-                      onClick={() => onDeleteSession(session.id)}
-                      title="Delete LucidLog"
-                      className="p-1.5 rounded-lg text-zinc-400 hover:text-red-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+                      id={`delete-session-btn-${session.id}`}
+                      onClick={() => setSessionPendingDelete(session)}
+                      title="Delete LucidLog entry"
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -479,6 +527,95 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           })
         )}
       </div>
+
+      {/* Single Entry Delete Confirmation Modal */}
+      {sessionPendingDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div
+            id="delete-single-confirmation-modal"
+            className="w-full max-w-md bg-white dark:bg-[#111622] rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6 space-y-4 animate-in zoom-in-95 duration-150"
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/50 flex items-center justify-center text-red-600 dark:text-red-400 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 flex-1">
+                <h3 className="text-lg font-serif font-bold text-zinc-900 dark:text-zinc-100">
+                  Delete Journal Entry?
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  Are you sure you want to delete this entry? It will be permanently removed from your archive.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/70 dark:border-zinc-800 text-xs text-zinc-700 dark:text-zinc-300 font-medium">
+              <span className="text-zinc-400 dark:text-zinc-500 mr-1.5 font-normal">Entry:</span>
+              <span className="font-semibold text-zinc-900 dark:text-zinc-100">{sessionPendingDelete.title || 'Untitled Entry'}</span>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                id="cancel-delete-single-btn"
+                onClick={() => setSessionPendingDelete(null)}
+                className="px-4 h-9 rounded-lg text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                id="confirm-delete-single-btn"
+                onClick={handleConfirmSingleDelete}
+                className="flex items-center gap-1.5 px-4 h-9 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Permanently</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Delete Confirmation Modal */}
+      {showBulkDeleteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div
+            id="delete-bulk-confirmation-modal"
+            className="w-full max-w-md bg-white dark:bg-[#111622] rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6 space-y-4 animate-in zoom-in-95 duration-150"
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/50 flex items-center justify-center text-red-600 dark:text-red-400 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 flex-1">
+                <h3 className="text-lg font-serif font-bold text-zinc-900 dark:text-zinc-100">
+                  Delete {selectedIds.length} Journal Entries?
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  Are you sure you want to permanently delete all {selectedIds.length} selected entries? This batch operation cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                id="cancel-bulk-delete-btn"
+                onClick={() => setShowBulkDeleteModal(false)}
+                className="px-4 h-9 rounded-lg text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                id="confirm-bulk-delete-btn"
+                onClick={handleConfirmBulkDelete}
+                className="flex items-center gap-1.5 px-4 h-9 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete All ({selectedIds.length})</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -14,10 +14,11 @@ import {
   ChevronDown,
   Check,
   RefreshCw,
-  Sliders,
   Info,
+  Radio,
 } from 'lucide-react';
 import { UserPreferences } from '../types/journal';
+import { useNeuralTelemetry, TopologyNode } from '../context/NeuralTelemetryContext';
 
 interface NeuralFlowVisualizerProps {
   preferences?: UserPreferences;
@@ -32,65 +33,35 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
   compact = false,
   promptTokens = 48,
 }) => {
-  const [isPinging, setIsPinging] = useState(false);
-  const [activeNode, setActiveNode] = useState<
-    'workspace' | 'vector' | 'ai_engine' | 'fusion' | null
-  >(null);
+  const telemetry = useNeuralTelemetry();
 
-  // Settings State
-  const [temperature, setTemperature] = useState<number>(
-    preferences?.temperature ?? 0.55
-  );
-  const [blueprint, setBlueprint] = useState<
-    'reflective_mind' | 'brainstorm_catalyst' | 'strategic_sprint'
-  >(preferences?.templateBlueprint ?? 'reflective_mind');
-  const [route, setRoute] = useState<
-    'focused_embedding' | 'full_temporal' | 'semantic_cluster' | 'zero_shot'
-  >(preferences?.optimizationRoute ?? 'focused_embedding');
+  // Local inspector selection
+  const [inspectedNode, setInspectedNode] = useState<TopologyNode>(null);
   const [isRouteOpen, setIsRouteOpen] = useState(false);
 
-  // Telemetry Metrics
-  const [liveLatency, setLiveLatency] = useState<string>('3.10s');
-  const [liveMatch, setLiveMatch] = useState<string>('98.2%');
-  const [liveTokens, setLiveTokens] = useState<number>(promptTokens);
+  // Settings State: derived from context or fallback
+  const temperature = telemetry?.temperature ?? preferences?.temperature ?? 0.55;
+  const blueprint = telemetry?.templateBlueprint ?? preferences?.templateBlueprint ?? 'reflective_mind';
+  const route = telemetry?.optimizationRoute ?? preferences?.optimizationRoute ?? 'focused_embedding';
+  const isPinging = telemetry?.isGenerating ?? false;
 
-  useEffect(() => {
-    if (preferences?.temperature !== undefined) {
-      setTemperature(preferences.temperature);
-    }
-    if (preferences?.templateBlueprint) {
-      setBlueprint(preferences.templateBlueprint);
-    }
-    if (preferences?.optimizationRoute) {
-      setRoute(preferences.optimizationRoute);
-    }
-  }, [preferences]);
+  const liveLatency = telemetry?.latency || '2.80s';
+  const liveMatch = telemetry?.contextMatch || '98.2%';
+  const liveTokens = telemetry?.promptTokens || promptTokens;
+  const activeNode = inspectedNode || telemetry?.activeNode;
+  const lastModelUsed = telemetry?.lastModelUsed || 'gemini-3.6-flash';
+  const lastPromptText = telemetry?.lastPromptText || '';
 
   const handlePing = async () => {
-    setIsPinging(true);
-    const startTime = performance.now();
-
-    try {
-      // Benchmark backend health ping or simulate neural flow pass
-      const res = await fetch('/api/health');
-      await res.json();
-      const elapsed = ((performance.now() - startTime) / 1000 + 0.15).toFixed(2);
-      setLiveLatency(`${elapsed}s`);
-    } catch {
-      setLiveLatency('2.85s');
+    if (telemetry?.pingTelemetry) {
+      await telemetry.pingTelemetry();
     }
-
-    // Dynamic telemetry variation
-    setLiveMatch((97.5 + Math.random() * 2.3).toFixed(1) + '%');
-    setLiveTokens(promptTokens + Math.floor(Math.random() * 12) - 6);
-
-    setTimeout(() => {
-      setIsPinging(false);
-    }, 1800);
   };
 
   const handleTemperatureChange = (val: number) => {
-    setTemperature(val);
+    if (telemetry?.updateTemperature) {
+      telemetry.updateTemperature(val);
+    }
     if (onUpdatePreferences) {
       onUpdatePreferences({ temperature: val });
     }
@@ -99,7 +70,9 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
   const handleBlueprintChange = (
     bp: 'reflective_mind' | 'brainstorm_catalyst' | 'strategic_sprint'
   ) => {
-    setBlueprint(bp);
+    if (telemetry?.updateBlueprint) {
+      telemetry.updateBlueprint(bp);
+    }
     if (onUpdatePreferences) {
       onUpdatePreferences({ templateBlueprint: bp });
     }
@@ -108,7 +81,9 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
   const handleRouteChange = (
     r: 'focused_embedding' | 'full_temporal' | 'semantic_cluster' | 'zero_shot'
   ) => {
-    setRoute(r);
+    if (telemetry?.updateRoute) {
+      telemetry.updateRoute(r);
+    }
     setIsRouteOpen(false);
     if (onUpdatePreferences) {
       onUpdatePreferences({ optimizationRoute: r });
@@ -170,24 +145,31 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
       {/* TOP SECTION: Neural Flow Topology Map */}
       <div className="relative rounded-2xl bg-[#0b101d]/90 border border-[#18233c] p-4 sm:p-6 overflow-hidden">
         {/* Header inside map */}
-        <div className="flex items-center justify-between z-10 relative mb-4">
-          <button
-            id="ping-neural-flow-btn"
-            onClick={handlePing}
-            disabled={isPinging}
-            className={`h-8 px-3.5 rounded-full flex items-center gap-2 text-xs font-mono font-medium transition cursor-pointer border ${
-              isPinging
-                ? 'bg-indigo-600/30 border-indigo-400 text-indigo-300 animate-pulse'
-                : 'bg-[#121b2f] hover:bg-[#192642] border-[#223559] text-indigo-400 hover:text-indigo-300'
-            }`}
-          >
-            <Activity
-              className={`w-3.5 h-3.5 ${
-                isPinging ? 'animate-spin text-cyan-400' : 'text-indigo-400'
+        <div className="flex items-center justify-between z-10 relative mb-3">
+          <div className="flex items-center gap-2">
+            <button
+              id="ping-neural-flow-btn"
+              onClick={handlePing}
+              disabled={isPinging}
+              className={`h-8 px-3.5 rounded-full flex items-center gap-2 text-xs font-mono font-medium transition cursor-pointer border ${
+                isPinging
+                  ? 'bg-indigo-600/30 border-indigo-400 text-indigo-300 animate-pulse'
+                  : 'bg-[#121b2f] hover:bg-[#192642] border-[#223559] text-indigo-400 hover:text-indigo-300'
               }`}
-            />
-            <span>{isPinging ? 'Pinging Nodes...' : 'Ping Neural Flow'}</span>
-          </button>
+            >
+              <Activity
+                className={`w-3.5 h-3.5 ${
+                  isPinging ? 'animate-spin text-cyan-400' : 'text-indigo-400'
+                }`}
+              />
+              <span>{isPinging ? 'Processing Inference...' : 'Ping Neural Flow'}</span>
+            </button>
+
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#11192e] border border-[#203152] text-[11px] font-mono text-zinc-300">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              {lastModelUsed}
+            </span>
+          </div>
 
           {/* FLUX Equalizer Indicator */}
           <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-[#11192b] border border-[#1e2d4a]">
@@ -197,32 +179,48 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
             <div className="flex items-center gap-0.5 h-3">
               <span
                 className={`w-0.5 bg-cyan-400 rounded-full transition-all duration-300 ${
-                  isPinging ? 'h-3 animate-pulse' : 'h-2'
+                  isPinging ? 'h-3.5 animate-pulse' : 'h-2'
                 }`}
               />
               <span
                 className={`w-0.5 bg-indigo-400 rounded-full transition-all duration-300 ${
-                  isPinging ? 'h-3.5 animate-pulse delay-75' : 'h-3'
+                  isPinging ? 'h-4 animate-pulse delay-75' : 'h-3'
                 }`}
               />
               <span
                 className={`w-0.5 bg-blue-400 rounded-full transition-all duration-300 ${
-                  isPinging ? 'h-2 animate-pulse delay-150' : 'h-1.5'
+                  isPinging ? 'h-2.5 animate-pulse delay-150' : 'h-1.5'
                 }`}
               />
               <span
                 className={`w-0.5 bg-cyan-400 rounded-full transition-all duration-300 ${
-                  isPinging ? 'h-3 animate-pulse' : 'h-2.5'
+                  isPinging ? 'h-3.5 animate-pulse' : 'h-2.5'
                 }`}
               />
               <span
                 className={`w-0.5 bg-emerald-400 rounded-full transition-all duration-300 ${
-                  isPinging ? 'h-3.5 animate-pulse delay-100' : 'h-2'
+                  isPinging ? 'h-4 animate-pulse delay-100' : 'h-2'
                 }`}
               />
             </div>
           </div>
         </div>
+
+        {/* Live Prompt Activity Banner */}
+        {isPinging && lastPromptText && (
+          <div className="mb-2 p-2.5 rounded-xl bg-indigo-950/40 border border-indigo-500/30 flex items-center justify-between gap-2 text-xs animate-in fade-in">
+            <div className="flex items-center gap-2 min-w-0">
+              <Radio className="w-3.5 h-3.5 text-cyan-400 animate-ping shrink-0" />
+              <span className="text-[11px] text-zinc-400 shrink-0">Live Prompt:</span>
+              <p className="text-zinc-200 truncate font-mono text-[11px]">
+                "{lastPromptText}"
+              </p>
+            </div>
+            <span className="text-[10px] font-mono font-bold text-cyan-300 bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-800 shrink-0">
+              Active Flow
+            </span>
+          </div>
+        )}
 
         {/* Neural Topology Constellation Visualization */}
         <div className="relative w-full h-56 sm:h-64 flex items-center justify-center my-1 select-none">
@@ -241,9 +239,9 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
                 x2="100%"
                 y2="100%"
               >
-                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.4" />
-                <stop offset="50%" stopColor="#818cf8" stopOpacity="0.2" />
-                <stop offset="100%" stopColor="#34d399" stopOpacity="0.4" />
+                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.5" />
+                <stop offset="50%" stopColor="#818cf8" stopOpacity="0.3" />
+                <stop offset="100%" stopColor="#34d399" stopOpacity="0.5" />
               </linearGradient>
             </defs>
 
@@ -265,7 +263,7 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
               cy="78"
               r="3.5"
               fill="#c084fc"
-              className="animate-ping opacity-75"
+              className={isPinging ? 'animate-ping opacity-90' : 'opacity-60'}
             />
             <circle cx="110" cy="78" r="3" fill="#c084fc" />
 
@@ -274,7 +272,7 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
               cy="78"
               r="4"
               fill="#38bdf8"
-              className="animate-pulse"
+              className={isPinging ? 'animate-ping opacity-90' : 'animate-pulse'}
             />
             <circle cx="390" cy="78" r="2.5" fill="#ffffff" />
 
@@ -284,7 +282,7 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
               cy="180"
               r="4"
               fill="#34d399"
-              className="animate-pulse"
+              className={isPinging ? 'animate-ping opacity-90' : 'animate-pulse'}
             />
           </svg>
 
@@ -292,18 +290,24 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
           <div
             className="absolute top-1 left-1/2 -translate-x-1/2 flex flex-col items-center cursor-pointer group z-10"
             onClick={() =>
-              setActiveNode(activeNode === 'vector' ? null : 'vector')
+              setInspectedNode(inspectedNode === 'vector' ? null : 'vector')
             }
           >
-            <span className="text-[11px] font-medium text-zinc-300 mb-1.5 group-hover:text-cyan-300 transition">
+            <span
+              className={`text-[11px] font-medium mb-1.5 transition ${
+                activeNode === 'vector'
+                  ? 'text-cyan-300 font-bold'
+                  : 'text-zinc-300 group-hover:text-cyan-300'
+              }`}
+            >
               Vector Embeddings Store
             </span>
             <div
-              className={`w-11 h-11 rounded-full bg-[#11192e] border ${
+              className={`w-11 h-11 rounded-full bg-[#11192e] border transition transform ${
                 activeNode === 'vector'
-                  ? 'border-cyan-400 shadow-[0_0_15px_rgba(56,189,248,0.5)]'
-                  : 'border-[#223356] group-hover:border-cyan-500/80'
-              } flex items-center justify-center text-cyan-400 transition transform group-hover:scale-105`}
+                  ? 'border-cyan-400 shadow-[0_0_20px_rgba(56,189,248,0.7)] scale-110'
+                  : 'border-[#223356] group-hover:border-cyan-500/80 group-hover:scale-105'
+              } flex items-center justify-center text-cyan-400`}
             >
               <Share2 className="w-4 h-4" />
             </div>
@@ -313,36 +317,52 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
           <div
             className="absolute left-4 sm:left-12 top-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer group z-10"
             onClick={() =>
-              setActiveNode(activeNode === 'workspace' ? null : 'workspace')
+              setInspectedNode(inspectedNode === 'workspace' ? null : 'workspace')
             }
           >
-            <span className="text-[11px] font-medium text-zinc-300 mb-1.5 group-hover:text-indigo-300 transition">
+            <span
+              className={`text-[11px] font-medium mb-1.5 transition ${
+                activeNode === 'workspace'
+                  ? 'text-indigo-300 font-bold'
+                  : 'text-zinc-300 group-hover:text-indigo-300'
+              }`}
+            >
               Journal Workspace
             </span>
             <div
-              className={`w-12 h-12 rounded-full bg-[#11192e] border ${
+              className={`w-12 h-12 rounded-full bg-[#11192e] border transition transform ${
                 activeNode === 'workspace'
-                  ? 'border-indigo-400 shadow-[0_0_15px_rgba(99,102,241,0.5)]'
-                  : 'border-[#223356] group-hover:border-indigo-500/80'
-              } flex items-center justify-center text-indigo-400 transition transform group-hover:scale-105`}
+                  ? 'border-indigo-400 shadow-[0_0_20px_rgba(99,102,241,0.7)] scale-110'
+                  : 'border-[#223356] group-hover:border-indigo-500/80 group-hover:scale-105'
+              } flex items-center justify-center text-indigo-400`}
             >
               <ListFilter className="w-5 h-5" />
             </div>
           </div>
 
-          {/* NODE 3: AI Generation Engine (Right) with Luminous Rings & Orbiting Satellite */}
+          {/* NODE 3: AI Generation Engine (Right) */}
           <div
             className="absolute right-4 sm:right-12 top-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer group z-10"
             onClick={() =>
-              setActiveNode(activeNode === 'ai_engine' ? null : 'ai_engine')
+              setInspectedNode(inspectedNode === 'ai_engine' ? null : 'ai_engine')
             }
           >
-            <span className="text-[11px] font-medium text-zinc-300 mb-1.5 group-hover:text-indigo-300 transition">
+            <span
+              className={`text-[11px] font-medium mb-1.5 transition ${
+                activeNode === 'ai_engine'
+                  ? 'text-rose-300 font-bold'
+                  : 'text-zinc-300 group-hover:text-rose-300'
+              }`}
+            >
               AI Generation Engine
             </span>
             <div className="relative flex items-center justify-center">
               {/* Outer Glowing Concentric Rings */}
-              <div className="absolute w-20 h-20 rounded-full border border-indigo-500/20 animate-spin duration-[10000ms]" />
+              <div
+                className={`absolute w-20 h-20 rounded-full border border-indigo-500/20 animate-spin duration-[10000ms] ${
+                  isPinging ? 'border-cyan-400/40' : ''
+                }`}
+              />
               <div className="absolute w-16 h-16 rounded-full border border-dashed border-cyan-400/40" />
 
               {/* Orbiting Satellite Dot */}
@@ -352,11 +372,11 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
 
               {/* Core Node Circle */}
               <div
-                className={`w-13 h-13 rounded-full bg-[#121c33] border ${
+                className={`w-13 h-13 rounded-full bg-[#121c33] border transition transform ${
                   activeNode === 'ai_engine'
-                    ? 'border-indigo-400 shadow-[0_0_20px_rgba(99,102,241,0.6)]'
-                    : 'border-indigo-500/70 group-hover:border-indigo-400'
-                } flex items-center justify-center text-rose-300 transition transform group-hover:scale-105 z-10`}
+                    ? 'border-rose-400 shadow-[0_0_24px_rgba(244,63,94,0.7)] scale-110'
+                    : 'border-indigo-500/70 group-hover:border-indigo-400 group-hover:scale-105'
+                } flex items-center justify-center text-rose-300 z-10`}
               >
                 <Brain className="w-6 h-6 text-rose-300" />
               </div>
@@ -367,19 +387,25 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
           <div
             className="absolute bottom-1 left-1/2 -translate-x-1/2 flex flex-col items-center cursor-pointer group z-10"
             onClick={() =>
-              setActiveNode(activeNode === 'fusion' ? null : 'fusion')
+              setInspectedNode(inspectedNode === 'fusion' ? null : 'fusion')
             }
           >
             <div
-              className={`w-11 h-11 rounded-full bg-[#11192e] border ${
+              className={`w-11 h-11 rounded-full bg-[#11192e] border transition transform ${
                 activeNode === 'fusion'
-                  ? 'border-emerald-400 shadow-[0_0_15px_rgba(52,211,153,0.5)]'
-                  : 'border-[#223356] group-hover:border-emerald-500/80'
-              } flex items-center justify-center text-emerald-400 transition transform group-hover:scale-105 mb-1.5`}
+                  ? 'border-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.7)] scale-110'
+                  : 'border-[#223356] group-hover:border-emerald-500/80 group-hover:scale-105'
+              } flex items-center justify-center text-emerald-400 mb-1.5`}
             >
               <Crosshair className="w-4 h-4" />
             </div>
-            <span className="text-[11px] font-medium text-zinc-300 group-hover:text-emerald-300 transition">
+            <span
+              className={`text-[11px] font-medium transition ${
+                activeNode === 'fusion'
+                  ? 'text-emerald-300 font-bold'
+                  : 'text-zinc-300 group-hover:text-emerald-300'
+              }`}
+            >
               Context Fusion Node
             </span>
           </div>
@@ -392,26 +418,26 @@ export const NeuralFlowVisualizer: React.FC<NeuralFlowVisualizerProps> = ({
               <Info className="w-4 h-4 text-cyan-400 shrink-0" />
               <div>
                 <span className="font-bold text-white uppercase tracking-wider text-[10px]">
-                  {activeNode === 'workspace' && 'Journal Workspace Node'}
-                  {activeNode === 'vector' && 'Vector Embeddings Store (768-Dim)'}
-                  {activeNode === 'ai_engine' && 'Gemini Reasoning Transformer Engine'}
+                  {activeNode === 'workspace' && 'Journal Workspace Node (Active Buffer)'}
+                  {activeNode === 'vector' && 'Vector Embeddings Store (768-Dim Spatial)'}
+                  {activeNode === 'ai_engine' && `Gemini Reasoning Engine (${lastModelUsed})`}
                   {activeNode === 'fusion' && 'Context Cross-Attention Fusion Gate'}
                 </span>
                 <p className="text-[11px] text-zinc-400">
                   {activeNode === 'workspace' &&
-                    'Active buffer: Clean markdown stream with live semantic token indexing.'}
+                    'Live markdown streams sanitized and indexed into memory partitions in real-time.'}
                   {activeNode === 'vector' &&
-                    'Cosine similarity index: 100% synchronized with user Firestore history.'}
+                    'Multi-session temporal embeddings vectorized via cosine similarity index.'}
                   {activeNode === 'ai_engine' &&
-                    'Flash & Flash-Lite fallback ladder enabled with zero-trust safety filters.'}
+                    'Direct streaming multi-model fallback ladder active across Google AI Studio nodes.'}
                   {activeNode === 'fusion' &&
                     'Dynamic prompt weighting: 70% current reflection, 30% historical insights.'}
                 </p>
               </div>
             </div>
             <button
-              onClick={() => setActiveNode(null)}
-              className="text-[10px] text-zinc-400 hover:text-white px-2 py-1 rounded bg-[#1a2640]"
+              onClick={() => setInspectedNode(null)}
+              className="text-[10px] text-zinc-400 hover:text-white px-2 py-1 rounded bg-[#1a2640] cursor-pointer"
             >
               Dismiss
             </button>

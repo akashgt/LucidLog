@@ -12,15 +12,20 @@ import {
   Loader2,
   Lightbulb,
   CheckCircle2,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
-import { JournalSession, MoodType } from '../types/journal';
+import { JournalSession, MoodType, UserPreferences } from '../types/journal';
 import { MOOD_OPTIONS } from '../data/reflectionBlueprints';
 import { useAuth } from '../context/AuthContext';
+import { useNeuralTelemetry } from '../context/NeuralTelemetryContext';
 
 interface NewJournalViewProps {
   sessionToEdit?: JournalSession | null;
   initialPrompt?: string;
+  preferences?: UserPreferences;
   onSaveSession: (session: Partial<JournalSession>) => Promise<void>;
+  onDeleteSession?: (id: string) => Promise<void> | void;
   onBack: () => void;
   onSelectTab: (tab: any) => void;
 }
@@ -28,11 +33,14 @@ interface NewJournalViewProps {
 export const NewJournalView: React.FC<NewJournalViewProps> = ({
   sessionToEdit,
   initialPrompt,
+  preferences,
   onSaveSession,
+  onDeleteSession,
   onBack,
   onSelectTab,
 }) => {
   const { user } = useAuth();
+  const { startInference, finishInference } = useNeuralTelemetry();
 
   const [id, setId] = useState<string>(sessionToEdit?.id || 'sess_' + Date.now());
   const [title, setTitle] = useState<string>(sessionToEdit?.title || '');
@@ -56,6 +64,8 @@ export const NewJournalView: React.FC<NewJournalViewProps> = ({
   );
   const [newTagInput, setNewTagInput] = useState<string>('');
   const [showTagInput, setShowTagInput] = useState<boolean>(false);
+  const [showDeleteModal, setShowDeleteModal] = useState<boolean>(false);
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saved' | 'saving'>(
@@ -122,6 +132,7 @@ export const NewJournalView: React.FC<NewJournalViewProps> = ({
   const handleSynthesizeWithGemini = async () => {
     if (!content.trim()) return;
     setIsSynthesizing(true);
+    startInference(content.slice(0, 150), preferences?.aiModel || 'gemini-3.6-flash');
     try {
       const res = await fetch('/api/synthesize', {
         method: 'POST',
@@ -133,6 +144,7 @@ export const NewJournalView: React.FC<NewJournalViewProps> = ({
           content,
           title: title || 'LucidLog Entry',
           mood: selectedMood,
+          model: preferences?.aiModel || 'gemini-3.6-flash',
         }),
       });
 
@@ -148,9 +160,16 @@ export const NewJournalView: React.FC<NewJournalViewProps> = ({
           const merged = Array.from(new Set([...tags, ...data.tags]));
           setTags(merged);
         }
+        finishInference({
+          modelUsed: data.modelUsed || preferences?.aiModel || 'gemini-3.6-flash',
+          promptTokens: data.promptTokens,
+        });
+      } else {
+        finishInference({ modelUsed: preferences?.aiModel || 'gemini-3.6-flash' });
       }
     } catch (err) {
       console.error('Synthesis error:', err);
+      finishInference({ modelUsed: preferences?.aiModel || 'gemini-3.6-flash' });
     } finally {
       setIsSynthesizing(false);
     }
@@ -191,6 +210,20 @@ export const NewJournalView: React.FC<NewJournalViewProps> = ({
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!onDeleteSession || !id) return;
+    setIsDeleting(true);
+    try {
+      await onDeleteSession(id);
+      setShowDeleteModal(false);
+      onBack();
+    } catch (err) {
+      console.error('Failed to delete entry:', err);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div id="new-journal-container" className="space-y-5 pb-16">
       {/* Top Navigation & Action Controls */}
@@ -204,7 +237,7 @@ export const NewJournalView: React.FC<NewJournalViewProps> = ({
           <span>Back to Archive</span>
         </button>
 
-        {/* Right Tools: Status, Star, Pin, Archive, Synthesize, Save */}
+        {/* Right Tools: Status, Star, Pin, Archive, Delete, Synthesize, Save */}
         <div className="flex flex-wrap items-center gap-2">
           {saveStatus === 'saved' && (
             <span className="flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 px-2 py-1 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-800/40 rounded-lg">
@@ -251,6 +284,17 @@ export const NewJournalView: React.FC<NewJournalViewProps> = ({
           >
             <Archive className="w-4 h-4" />
           </button>
+
+          {sessionToEdit && onDeleteSession && (
+            <button
+              id="journal-delete-entry-btn"
+              onClick={() => setShowDeleteModal(true)}
+              title="Delete this LucidLog entry"
+              className="w-9 h-9 flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/80 text-zinc-400 hover:text-red-600 hover:border-red-300 dark:hover:border-red-800 transition cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
 
           <button
             id="journal-synthesize-gemini-btn"
@@ -391,7 +435,13 @@ export const NewJournalView: React.FC<NewJournalViewProps> = ({
             onChange={(e) => setContent(e.target.value)}
             rows={14}
             placeholder="Write freely without judgment — capture thoughts, epiphanies, dilemmas, or strategic intentions..."
-            className="w-full text-sm sm:text-base leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder-zinc-300 dark:placeholder-zinc-600 bg-transparent border-none focus:outline-hidden resize-none font-sans"
+            className={`w-full text-zinc-800 dark:text-zinc-200 placeholder-zinc-300 dark:placeholder-zinc-600 bg-transparent border-none focus:outline-hidden resize-none font-sans transition-all ${
+              preferences?.editorFontSize === 'large'
+                ? 'text-base sm:text-lg leading-loose'
+                : preferences?.editorFontSize === 'spacious'
+                ? 'text-lg sm:text-xl leading-loose tracking-wide'
+                : 'text-sm sm:text-base leading-relaxed'
+            }`}
           />
         </div>
 
@@ -434,6 +484,59 @@ export const NewJournalView: React.FC<NewJournalViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Delete Entry Confirmation Modal */}
+      {showDeleteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div
+            id="editor-delete-confirmation-modal"
+            className="w-full max-w-md bg-white dark:bg-[#111622] rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6 space-y-4 animate-in zoom-in-95 duration-150"
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/50 flex items-center justify-center text-red-600 dark:text-red-400 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 flex-1">
+                <h3 className="text-lg font-serif font-bold text-zinc-900 dark:text-zinc-100">
+                  Delete This Entry?
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  Are you sure you want to permanently delete this LucidLog entry? This cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/70 dark:border-zinc-800 text-xs text-zinc-700 dark:text-zinc-300 font-medium">
+              <span className="text-zinc-400 dark:text-zinc-500 mr-1.5 font-normal">Entry:</span>
+              <span className="font-semibold text-zinc-900 dark:text-zinc-100">{title || 'Untitled Entry'}</span>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                id="cancel-editor-delete-btn"
+                onClick={() => setShowDeleteModal(false)}
+                disabled={isDeleting}
+                className="px-4 h-9 rounded-lg text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                id="confirm-editor-delete-btn"
+                onClick={handleConfirmDelete}
+                disabled={isDeleting}
+                className="flex items-center gap-1.5 px-4 h-9 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer disabled:opacity-50"
+              >
+                {isDeleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>Delete Permanently</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

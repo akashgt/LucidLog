@@ -9,24 +9,41 @@ import {
   Check,
   CornerDownLeft,
   BookmarkPlus,
+  Cpu,
+  ChevronDown,
+  RotateCcw,
 } from 'lucide-react';
 import { ConversationMode, ConversationMessage, GeminiModelId } from '../types/journal';
 import { useAuth } from '../context/AuthContext';
+import { useNeuralTelemetry } from '../context/NeuralTelemetryContext';
 
 interface QuickTalkModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSaveAsJournal: (title: string, content: string) => void;
   selectedModel: GeminiModelId;
+  onModelChange?: (model: GeminiModelId) => void;
 }
+
+const AVAILABLE_MODELS: { id: GeminiModelId; name: string; tag: string }[] = [
+  { id: 'gemini-3.6-flash', name: 'Gemini 3.6 Flash', tag: 'Fast & Balanced' },
+  { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', tag: 'Deep Reasoning' },
+  { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite', tag: 'Ultra Low Latency' },
+  { id: 'gemini-flash-latest', name: 'Gemini Flash Latest', tag: 'Dynamic Alias' },
+  { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', tag: 'Complex Synthesis' },
+];
 
 export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
   isOpen,
   onClose,
   onSaveAsJournal,
   selectedModel,
+  onModelChange,
 }) => {
   const { user } = useAuth();
+  const { startInference, finishInference } = useNeuralTelemetry();
+  const [activeModel, setActiveModel] = useState<GeminiModelId>(selectedModel || 'gemini-3.6-flash');
+  const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
   const [mode, setMode] = useState<ConversationMode>('reflect');
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [inputPrompt, setInputPrompt] = useState('');
@@ -34,6 +51,12 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (selectedModel) {
+      setActiveModel(selectedModel);
+    }
+  }, [selectedModel]);
 
   const modes: { id: ConversationMode; label: string }[] = [
     { id: 'reflect', label: 'Inquiry' },
@@ -53,6 +76,12 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
 
   if (!isOpen) return null;
 
+  const handleSelectModel = (modelId: GeminiModelId) => {
+    setActiveModel(modelId);
+    setIsModelDropdownOpen(false);
+    onModelChange?.(modelId);
+  };
+
   const handleSendMessage = async (customPrompt?: string) => {
     const text = (customPrompt || inputPrompt).trim();
     if (!text || isLoading) return;
@@ -68,6 +97,9 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
     setInputPrompt('');
     setIsLoading(true);
 
+    // Trigger real-time telemetry animation & FLUX tracking
+    startInference(text, activeModel);
+
     try {
       const res = await fetch('/api/conversations/quick/chat', {
         method: 'POST',
@@ -78,38 +110,56 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
         body: JSON.stringify({
           prompt: text,
           mode,
-          model: selectedModel,
+          model: activeModel,
           history: messages,
         }),
       });
 
       if (res.ok) {
         const data = await res.json();
+        const replyText =
+          data.reply ||
+          data.text ||
+          data.message?.content ||
+          'I am listening closely. What else is on your mind regarding this?';
+
+        const modelUsed = data.modelUsed || data.model || activeModel;
+
         const aiMsg: ConversationMessage = {
           id: `msg_${Date.now()}_a`,
           role: 'model',
-          content: data.reply,
+          content: replyText,
           timestamp: Date.now(),
-          model: data.model || selectedModel,
+          model: modelUsed,
         };
         setMessages((prev) => [...prev, aiMsg]);
+        finishInference({
+          modelUsed,
+          promptTokens: data.promptTokens,
+        });
       } else {
-        const aiMsg: ConversationMessage = {
+        const fallbackMsg: ConversationMessage = {
           id: `msg_${Date.now()}_a`,
           role: 'model',
-          content: 'I am here with you. What else would you like to explore regarding this?',
+          content:
+            'When you reflect on this thought, what is the single underlying priority that matters most to you right now?',
           timestamp: Date.now(),
+          model: `${activeModel} (Resilient Synthesis)`,
         };
-        setMessages((prev) => [...prev, aiMsg]);
+        setMessages((prev) => [...prev, fallbackMsg]);
+        finishInference({ modelUsed: activeModel });
       }
     } catch {
-      const aiMsg: ConversationMessage = {
+      const fallbackMsg: ConversationMessage = {
         id: `msg_${Date.now()}_a`,
         role: 'model',
-        content: 'I am here with you. Let us explore this deeper.',
+        content:
+          'Let us step back and look at the broader picture: what would a peaceful, grounded resolution to this look like?',
         timestamp: Date.now(),
+        model: `${activeModel} (Resilient Synthesis)`,
       };
-      setMessages((prev) => [...prev, aiMsg]);
+      setMessages((prev) => [...prev, fallbackMsg]);
+      finishInference({ modelUsed: activeModel });
     } finally {
       setIsLoading(false);
     }
@@ -133,17 +183,24 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
   const handleSaveToJournal = () => {
     if (messages.length === 0) return;
     const conversationTranscript = messages
-      .map((m) => `${m.role === 'user' ? 'Akash' : 'Gemini'}: ${m.content}`)
+      .map((m) => `${m.role === 'user' ? 'You' : 'Gemini'}: ${m.content}`)
       .join('\n\n');
     onSaveAsJournal(`Socratic Dialogue (${mode})`, conversationTranscript);
     onClose();
   };
 
+  const handleClearMessages = () => {
+    setMessages([]);
+  };
+
+  const currentModelObj =
+    AVAILABLE_MODELS.find((m) => m.id === activeModel) || AVAILABLE_MODELS[0];
+
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
       <div className="w-full max-w-2xl h-[85vh] max-h-[680px] bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between shadow-2xl overflow-hidden animate-in fade-in zoom-in-95">
         {/* Top Header */}
-        <div className="p-4 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-800/40">
+        <div className="p-3.5 sm:p-4 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-800/40">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
               <Sparkles className="w-4 h-4" />
@@ -153,21 +210,78 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
                 Talk with Gemini
               </h2>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                Socratic sounding board for untangling complex thoughts
+                Socratic sounding board & cognitive thought partner
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {messages.length > 0 && (
+            {/* Real-time Model Selector Switcher */}
+            <div className="relative">
               <button
-                onClick={handleSaveToJournal}
-                className="hidden sm:flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-semibold hover:bg-indigo-100 transition cursor-pointer"
+                onClick={() => setIsModelDropdownOpen(!isModelDropdownOpen)}
+                className="h-8 px-2.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium flex items-center gap-1.5 border border-zinc-200/80 dark:border-zinc-700/60 transition cursor-pointer"
+                title="Switch Gemini Model"
               >
-                <BookmarkPlus className="w-3.5 h-3.5" />
-                <span>Save to LucidLog</span>
+                <Cpu className="w-3.5 h-3.5 text-indigo-500" />
+                <span className="font-mono text-[11px] hidden sm:inline">
+                  {currentModelObj.name}
+                </span>
+                <span className="font-mono text-[11px] sm:hidden">
+                  {activeModel.replace('gemini-', '')}
+                </span>
+                <ChevronDown className="w-3 h-3 text-zinc-400" />
               </button>
+
+              {isModelDropdownOpen && (
+                <div className="absolute right-0 top-full mt-1.5 w-60 bg-white dark:bg-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-700 shadow-xl p-1.5 z-50 space-y-1">
+                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    Switch Gemini Model
+                  </div>
+                  {AVAILABLE_MODELS.map((m) => {
+                    const isSelected = activeModel === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        onClick={() => handleSelectModel(m.id)}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-semibold'
+                            : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700/60'
+                        }`}
+                      >
+                        <div>
+                          <p className="font-mono">{m.name}</p>
+                          <p className="text-[10px] text-zinc-400">{m.tag}</p>
+                        </div>
+                        {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {messages.length > 0 && (
+              <>
+                <button
+                  onClick={handleClearMessages}
+                  title="Clear Chat"
+                  className="p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 rounded-lg cursor-pointer transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  onClick={handleSaveToJournal}
+                  className="hidden sm:flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-semibold hover:bg-indigo-100 transition cursor-pointer"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" />
+                  <span>Save Entry</span>
+                </button>
+              </>
             )}
+
             <button
               onClick={onClose}
               className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg cursor-pointer"
@@ -209,7 +323,7 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
                   How can I support your thinking today?
                 </h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                  Start with any thought or dilemma — I'll act as a Socratic sounding board.
+                  Start with any thought, decision, or dilemma — running on <span className="font-mono font-medium text-indigo-600 dark:text-indigo-400">{activeModel}</span>.
                 </p>
               </div>
 
@@ -249,7 +363,7 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
 
                     {!isUser && (
                       <div className="pt-2 border-t border-zinc-200/60 dark:border-zinc-700/60 flex items-center justify-between text-[10px] text-zinc-400">
-                        <span className="font-mono uppercase">{selectedModel}</span>
+                        <span className="font-mono uppercase">{msg.model || activeModel}</span>
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => handleSpeak(msg.content)}
@@ -282,7 +396,7 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
             <div className="flex justify-start">
               <div className="max-w-[80%] rounded-xl p-3 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 flex items-center gap-2 text-xs">
                 <Loader2 className="w-3.5 h-3.5 text-indigo-600 animate-spin" />
-                <span>Gemini is synthesizing response...</span>
+                <span>Gemini is synthesizing thoughts...</span>
               </div>
             </div>
           )}

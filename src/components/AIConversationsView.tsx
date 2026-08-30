@@ -13,9 +13,12 @@ import {
   MessageSquare,
   CornerDownLeft,
   Activity,
+  Cpu,
+  ChevronDown,
 } from 'lucide-react';
 import { AIConversation, ConversationMode, GeminiModelId, UserPreferences } from '../types/journal';
 import { useAuth } from '../context/AuthContext';
+import { useNeuralTelemetry } from '../context/NeuralTelemetryContext';
 import { NeuralFlowVisualizer } from './NeuralFlowVisualizer';
 
 interface AIConversationsViewProps {
@@ -30,6 +33,14 @@ interface AIConversationsViewProps {
   onUpdatePreferences?: (pref: Partial<UserPreferences>) => Promise<void> | void;
 }
 
+const AVAILABLE_MODELS: { id: GeminiModelId; name: string; tag: string }[] = [
+  { id: 'gemini-3.6-flash', name: 'Gemini 3.6 Flash', tag: 'Fast & Balanced' },
+  { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', tag: 'Deep Reasoning' },
+  { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite', tag: 'Ultra Low Latency' },
+  { id: 'gemini-flash-latest', name: 'Gemini Flash Latest', tag: 'Dynamic Alias' },
+  { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', tag: 'Complex Synthesis' },
+];
+
 export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
   conversations,
   activeConversationId,
@@ -42,6 +53,9 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
   onUpdatePreferences,
 }) => {
   const { user } = useAuth();
+  const { startInference, finishInference } = useNeuralTelemetry();
+  const [currentModel, setCurrentModel] = useState<GeminiModelId>(selectedModel || 'gemini-3.6-flash');
+  const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
   const [inputPrompt, setInputPrompt] = useState('');
   const [isLoadingReply, setIsLoadingReply] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -50,6 +64,12 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
   const [contextCount, setContextCount] = useState<number>(3);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (selectedModel) {
+      setCurrentModel(selectedModel);
+    }
+  }, [selectedModel]);
 
   const activeConv =
     conversations.find((c) => c.id === activeConversationId) || conversations[0];
@@ -70,12 +90,20 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeConv?.messages]);
 
+  const handleSelectModel = (modelId: GeminiModelId) => {
+    setCurrentModel(modelId);
+    setIsModelDropdownOpen(false);
+    onUpdatePreferences?.({ aiModel: modelId });
+  };
+
   const handleSendMessage = async (customPrompt?: string) => {
     const textToSend = (customPrompt || inputPrompt).trim();
     if (!textToSend || !activeConv || isLoadingReply) return;
 
     setInputPrompt('');
     setIsLoadingReply(true);
+
+    startInference(textToSend, currentModel);
 
     try {
       const res = await fetch(`/api/conversations/${activeConv.id}/chat`, {
@@ -87,7 +115,7 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
         body: JSON.stringify({
           prompt: textToSend,
           mode: activeConv.mode || 'reflect',
-          model: selectedModel,
+          model: currentModel,
         }),
       });
 
@@ -96,9 +124,16 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
         if (data.conversation) {
           activeConv.messages = data.conversation.messages;
         }
+        finishInference({
+          modelUsed: data.modelUsed || currentModel,
+          promptTokens: data.promptTokens,
+        });
+      } else {
+        finishInference({ modelUsed: currentModel });
       }
     } catch (err) {
       console.error('Failed to send conversation message:', err);
+      finishInference({ modelUsed: currentModel });
     } finally {
       setIsLoadingReply(false);
     }
@@ -147,6 +182,9 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
     'How can I break down cognitive friction in my workflow?',
     'Help me clarify strategic goals for this quarter.',
   ];
+
+  const currentModelObj =
+    AVAILABLE_MODELS.find((m) => m.id === currentModel) || AVAILABLE_MODELS[0];
 
   return (
     <div id="ai-conversations-container" className="space-y-4 pb-10">
@@ -233,6 +271,54 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              {/* Model Switcher Dropdown */}
+              <div className="relative">
+                <button
+                  onClick={() => setIsModelDropdownOpen(!isModelDropdownOpen)}
+                  className="h-7 px-2.5 rounded-md bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium flex items-center gap-1.5 border border-zinc-200/80 dark:border-zinc-700/60 transition cursor-pointer"
+                  title="Switch Gemini Model"
+                >
+                  <Cpu className="w-3 h-3 text-indigo-500" />
+                  <span className="font-mono text-[11px] hidden sm:inline">
+                    {currentModelObj.name}
+                  </span>
+                  <span className="font-mono text-[11px] sm:hidden">
+                    {currentModel.replace('gemini-', '')}
+                  </span>
+                  <ChevronDown className="w-3 h-3 text-zinc-400" />
+                </button>
+
+                {isModelDropdownOpen && (
+                  <div className="absolute right-0 top-full mt-1 w-56 bg-white dark:bg-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-700 shadow-xl p-1 z-50 space-y-1">
+                    <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                      Switch Gemini Model
+                    </div>
+                    {AVAILABLE_MODELS.map((m) => {
+                      const isSelected = currentModel === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          onClick={() => handleSelectModel(m.id)}
+                          className={`w-full text-left px-2 py-1.5 rounded-lg text-xs flex items-center justify-between transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-semibold'
+                              : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700/60'
+                          }`}
+                        >
+                          <div>
+                            <p className="font-mono">{m.name}</p>
+                            <p className="text-[10px] text-zinc-400">{m.tag}</p>
+                          </div>
+                          {isSelected && (
+                            <Check className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <button
                 id="toggle-neural-flow-btn"
                 onClick={() => setShowNeuralFlow(!showNeuralFlow)}
@@ -243,7 +329,7 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
                 }`}
               >
                 <Activity className="w-3 h-3 text-cyan-400" />
-                <span className="text-[10px] font-bold tracking-wider">FLUX TOPOLOGY</span>
+                <span className="text-[10px] font-bold tracking-wider">FLUX</span>
               </button>
 
               <button
@@ -251,14 +337,14 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
                 onClick={() => activeConv && onClearConversationMessages(activeConv.id)}
                 className="text-[11px] text-zinc-500 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400 px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 hover:border-red-300 transition cursor-pointer"
               >
-                Clear Messages
+                Clear
               </button>
             </div>
           </div>
 
           {/* Expandable Neural Flow Telemetry Inspector */}
           {showNeuralFlow && (
-            <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 bg-[#090d16] animate-in slide-in-from-top-2 duration-200">
+            <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 bg-[#090d16] animate-in slide-in-from-top-2 duration-200 max-h-96 overflow-y-auto">
               <NeuralFlowVisualizer
                 preferences={preferences}
                 onUpdatePreferences={onUpdatePreferences}
@@ -300,7 +386,7 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
                     Socratic Sounding Board
                   </h3>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                    Explore complex dilemmas, challenge assumptions, and gain clarity in a private, encrypted session.
+                    Explore complex dilemmas, challenge assumptions, and gain clarity in a private, encrypted session running on <span className="font-mono text-indigo-600 dark:text-indigo-400">{currentModel}</span>.
                   </p>
                 </div>
 
@@ -341,7 +427,7 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
                       {!isUser && (
                         <div className="pt-2 border-t border-zinc-200/60 dark:border-zinc-700/60 flex items-center justify-between text-[10px] text-zinc-400">
                           <span className="font-mono uppercase">
-                            {selectedModel}
+                            {msg.model || currentModel}
                           </span>
                           <div className="flex items-center gap-2">
                             <button
@@ -375,7 +461,7 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
               <div className="flex justify-start">
                 <div className="max-w-[80%] rounded-xl p-3 bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 rounded-tl-xs flex items-center gap-2 text-xs text-zinc-500">
                   <Loader2 className="w-3.5 h-3.5 text-indigo-600 animate-spin" />
-                  <span>Synthesizing response...</span>
+                  <span>Synthesizing response with {currentModel}...</span>
                 </div>
               </div>
             )}

@@ -44,7 +44,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [aiModel, setAiModel] = useState<GeminiModelId>(
     preferences.aiModel || 'gemini-3.6-flash'
   );
-  const [fontSize, setFontSize] = useState<'standard' | 'large' | 'spacious'>('standard');
+  const [fontSize, setFontSize] = useState<'standard' | 'large' | 'spacious'>(
+    preferences.editorFontSize || 'standard'
+  );
   const [autoSaveFreq, setAutoSaveFreq] = useState<'instant' | '10s' | 'manual'>('instant');
   const [showMindsetPrompts, setShowMindsetPrompts] = useState(
     preferences.showDailyPrompt !== false
@@ -56,9 +58,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const [isSaved, setIsSaved] = useState(false);
 
+  React.useEffect(() => {
+    if (preferences.editorFontSize) {
+      setFontSize(preferences.editorFontSize);
+    }
+    if (preferences.aiModel) {
+      setAiModel(preferences.aiModel);
+    }
+  }, [preferences]);
+
+  const handleFontSizeChange = async (size: 'standard' | 'large' | 'spacious') => {
+    setFontSize(size);
+    await onUpdatePreferences({ editorFontSize: size });
+  };
+
   const handleSave = async () => {
     await onUpdatePreferences({
       aiModel,
+      editorFontSize: fontSize,
       showDailyPrompt: showMindsetPrompts,
       autoTagging,
       weeklyReviewNotifications: weeklyNotifications,
@@ -327,11 +344,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {(['standard', 'large', 'spacious'] as const).map((size) => (
                   <button
                     key={size}
-                    onClick={() => setFontSize(size)}
+                    id={`font-size-opt-${size}`}
+                    onClick={() => handleFontSizeChange(size)}
                     className={`flex-1 h-9 rounded-lg text-xs font-medium capitalize border transition cursor-pointer ${
                       fontSize === size
-                        ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-500 text-indigo-700 dark:text-indigo-300 font-semibold'
-                        : 'bg-zinc-50 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'
+                        ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-500 text-indigo-700 dark:text-indigo-300 font-semibold shadow-2xs'
+                        : 'bg-zinc-50 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700/50'
                     }`}
                   >
                     {size}
