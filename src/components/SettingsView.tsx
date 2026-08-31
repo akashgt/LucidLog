@@ -21,7 +21,6 @@ import {
 import { UserPreferences, GeminiModelId } from '../types/journal';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { NeuralFlowVisualizer } from './NeuralFlowVisualizer';
 
 interface SettingsViewProps {
   preferences: UserPreferences;
@@ -264,14 +263,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               );
             })}
-          </div>
-
-          {/* Neural Flow Topology & Inference Telemetry Console */}
-          <div className="pt-2">
-            <NeuralFlowVisualizer
-              preferences={preferences}
-              onUpdatePreferences={onUpdatePreferences}
-            />
           </div>
         </div>
 

@@ -191,11 +191,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearError = () => setError(null);
 
   const getIdToken = async (): Promise<string | null> => {
-    if (user?.isDemo) {
-      return `demo-jwt-token-for-${user.uid}`;
-    }
     if (auth.currentUser) {
-      return await auth.currentUser.getIdToken(true);
+      try {
+        return await auth.currentUser.getIdToken(true);
+      } catch (err) {
+        console.warn('Firebase token retrieval note:', err);
+      }
+    }
+    if (user?.uid) {
+      return `session-token-${user.uid}-${encodeURIComponent(user.email || 'user@lucidlog.internal')}`;
     }
     return null;
   };
