@@ -160,6 +160,49 @@
         }
       },
       "required": ["id", "userId", "promptText", "category", "createdAt"]
+    },
+    "GoalItem": {
+      "title": "GoalItem",
+      "description": "User actionable milestone and growth goal item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["in_progress", "completed"] },
+        "milestones": { "type": "array" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "title", "status"]
+    },
+    "AIConversation": {
+      "title": "AIConversation",
+      "description": "Conversational stream and advisory dialog with thought partner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "mode": { "type": "string" },
+        "messages": { "type": "array" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "title"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User preferences and security parameters.",
+      "type": "object",
+      "properties": {
+        "aiModel": { "type": "string" },
+        "theme": { "type": "string" },
+        "autoTagging": { "type": "boolean" },
+        "showDailyPrompt": { "type": "boolean" },
+        "weeklyReviewNotifications": { "type": "boolean" }
+      }
     }
   },
   "firestore": {
@@ -174,6 +217,18 @@
     "/users/{userId}/sessions/{sessionId}/messages/{messageId}": {
       "schema": "JournalMessage",
       "description": "Turn-by-turn conversation messages in a journal session."
+    },
+    "/users/{userId}/goals/{goalId}": {
+      "schema": "GoalItem",
+      "description": "Personalized milestones and actionable goals."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": "AIConversation",
+      "description": "Persisted conversational dialogues."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": "UserSettings",
+      "description": "Owner preferences and client customizations."
     },
     "/users/{userId}/prompts/{promptId}": {
       "schema": "BlankPagePrompt",

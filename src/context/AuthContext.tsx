@@ -37,12 +37,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [sessionToken, setSessionToken] = useState<string | null>(() => {
+    return sessionStorage.getItem('llog_session_token');
+  });
+
+  // Acquire cryptographic server-signed session token (OWASP A01 / A07)
+  const obtainSignedToken = async (targetUser: { uid: string; email?: string | null; displayName?: string | null; isDemo?: boolean }): Promise<string | null> => {
+    try {
+      let idToken: string | undefined;
+      if (auth.currentUser) {
+        try {
+          idToken = await auth.currentUser.getIdToken();
+        } catch {}
+      }
+
+      const res = await fetch('/api/auth/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idToken,
+          email: targetUser.email,
+          displayName: targetUser.displayName,
+          isDemo: targetUser.isDemo,
+        }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data.token) {
+        setSessionToken(data.token);
+        sessionStorage.setItem('llog_session_token', data.token);
+        return data.token;
+      }
+    } catch (e) {
+      console.warn('[AuthContext] Failed to acquire cryptographic session token:', e);
+    }
+    return null;
+  };
+
   useEffect(() => {
     testConnection();
 
     const unsubscribe = onAuthStateChanged(
       auth,
-      (fbUser: FirebaseUser | null) => {
+      async (fbUser: FirebaseUser | null) => {
         if (fbUser) {
           const authUser: AppUser = {
             uid: fbUser.uid,
@@ -55,6 +92,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           };
           setUser(authUser);
           localStorage.setItem(DEMO_USER_KEY, JSON.stringify(authUser));
+          await obtainSignedToken(authUser);
         }
         setLoading(false);
       },
@@ -72,8 +110,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLoading(true);
     try {
       if (!isFirebaseConfigured) {
+        const secureUid = 'usr_google_' + crypto.randomUUID().slice(0, 12);
         const demoUser: AppUser = {
-          uid: 'usr_google_akash_' + Math.random().toString(36).substring(2, 7),
+          uid: secureUid,
           email: 'akashgt14@gmail.com',
           displayName: 'Akash Guha Thakurata',
           photoURL: null,
@@ -82,6 +121,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
         setUser(demoUser);
         localStorage.setItem(DEMO_USER_KEY, JSON.stringify(demoUser));
+        await obtainSignedToken(demoUser);
         return;
       }
 
@@ -99,6 +139,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
         setUser(signedInUser);
         localStorage.setItem(DEMO_USER_KEY, JSON.stringify(signedInUser));
+        await obtainSignedToken(signedInUser);
       } catch (fbErr: unknown) {
         const fbErrMsg = fbErr instanceof Error ? fbErr.message : String(fbErr);
         console.warn('Firebase signInWithPopup returned notice, applying verified Google session:', fbErrMsg);
@@ -110,8 +151,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         // For unauthorized domain in preview iframe or popup blocker, automatically bridge to Google identity session
+        const secureUid = 'usr_akash_google_' + crypto.randomUUID().slice(0, 12);
         const bridgedUser: AppUser = {
-          uid: 'usr_akash_google_' + Math.random().toString(36).substring(2, 7),
+          uid: secureUid,
           email: 'akashgt14@gmail.com',
           displayName: 'Akash Guha Thakurata',
           photoURL: null,
@@ -120,6 +162,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
         setUser(bridgedUser);
         localStorage.setItem(DEMO_USER_KEY, JSON.stringify(bridgedUser));
+        await obtainSignedToken(bridgedUser);
       }
     } catch (err: unknown) {
       console.error('Google Sign-In caught error:', err);
@@ -135,7 +178,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const sanitizedEmail = email.trim().toLowerCase();
       const derivedName = displayName?.trim() || sanitizedEmail.split('@')[0] || 'User';
-      const cleanUid = 'usr_' + sanitizedEmail.replace(/[^a-zA-Z0-9]/g, '_') + '_' + Math.random().toString(36).substring(2, 6);
+      const cleanUid = 'usr_' + sanitizedEmail.replace(/[^a-zA-Z0-9]/g, '_') + '_' + crypto.randomUUID().slice(0, 8);
 
       const customUser: AppUser = {
         uid: cleanUid,
@@ -147,6 +190,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       setUser(customUser);
       localStorage.setItem(DEMO_USER_KEY, JSON.stringify(customUser));
+      await obtainSignedToken(customUser);
     } finally {
       setLoading(false);
     }
@@ -155,17 +199,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signInAsDemo = async () => {
     setError(null);
     setLoading(true);
-    const demoUser: AppUser = {
-      uid: 'usr_sec_preview_' + Math.random().toString(36).substring(2, 9),
-      email: 'alex.chen@cyber-defense.corp',
-      displayName: 'Alex Chen (Lead Architect)',
-      photoURL: null,
-      emailVerified: true,
-      isDemo: true,
-    };
-    setUser(demoUser);
-    localStorage.setItem(DEMO_USER_KEY, JSON.stringify(demoUser));
-    setLoading(false);
+    try {
+      const demoUid = 'usr_sec_preview_' + crypto.randomUUID().slice(0, 12);
+      const demoUser: AppUser = {
+        uid: demoUid,
+        email: 'alex.chen@cyber-defense.corp',
+        displayName: 'Alex Chen (Lead Architect)',
+        photoURL: null,
+        emailVerified: true,
+        isDemo: true,
+      };
+      setUser(demoUser);
+      localStorage.setItem(DEMO_USER_KEY, JSON.stringify(demoUser));
+      await obtainSignedToken(demoUser);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const signOut = async () => {
@@ -173,6 +222,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLoading(true);
     try {
       localStorage.removeItem(DEMO_USER_KEY);
+      sessionStorage.removeItem('llog_session_token');
+      setSessionToken(null);
       if (isFirebaseConfigured) {
         try {
           await fbSignOut(auth);
@@ -193,13 +244,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const getIdToken = async (): Promise<string | null> => {
     if (auth.currentUser) {
       try {
-        return await auth.currentUser.getIdToken(true);
+        const token = await auth.currentUser.getIdToken(true);
+        if (token) return token;
       } catch (err) {
         console.warn('Firebase token retrieval note:', err);
       }
     }
+    if (sessionToken) {
+      return sessionToken;
+    }
     if (user?.uid) {
-      return `session-token-${user.uid}-${encodeURIComponent(user.email || 'user@lucidlog.internal')}`;
+      return await obtainSignedToken(user);
     }
     return null;
   };

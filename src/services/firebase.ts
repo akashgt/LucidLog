@@ -11,6 +11,7 @@ const firebaseConfig = {
   storageBucket: firebaseConfigJson.storageBucket,
   messagingSenderId: firebaseConfigJson.messagingSenderId,
   appId: firebaseConfigJson.appId,
+  firestoreDatabaseId: firebaseConfigJson.firestoreDatabaseId || '(default)',
 };
 
 export const isFirebaseConfigured = Boolean(
@@ -30,7 +31,7 @@ export const auth: Auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export const db: Firestore = getFirestore(app);
+export const db: Firestore = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 
 export async function testConnection() {
   if (!isFirebaseConfigured) return;

@@ -34,7 +34,7 @@ service cloud.firestore {
              data.userId is string &&
              data.email is string &&
              data.email.size() <= 254 &&
-             data.createdAt is timestamp;
+             (data.createdAt is timestamp || data.createdAt is number);
     }
 
     function isValidSession(data, userId) {
@@ -45,8 +45,8 @@ service cloud.firestore {
              (!('summary' in data) || (data.summary is string && data.summary.size() <= 1000)) &&
              (!('tags' in data) || (data.tags is list && data.tags.size() <= 10)) &&
              (!('sentimentScore' in data) || (data.sentimentScore is number && data.sentimentScore >= -1.0 && data.sentimentScore <= 1.0)) &&
-             data.createdAt is timestamp &&
-             data.updatedAt is timestamp;
+             (data.createdAt is timestamp || data.createdAt is number) &&
+             (data.updatedAt is timestamp || data.updatedAt is number);
     }
 
     function isValidMessage(data, userId, sessionId) {
@@ -56,7 +56,7 @@ service cloud.firestore {
              data.role in ['user', 'model', 'system'] &&
              data.content is string &&
              data.content.size() <= 8000 &&
-             data.createdAt is timestamp;
+             (data.createdAt is timestamp || data.createdAt is number);
     }
 
     function isValidPrompt(data, userId) {
@@ -66,7 +66,12 @@ service cloud.firestore {
              data.promptText.size() <= 500 &&
              data.category is string &&
              data.category.size() <= 64 &&
-             data.createdAt is timestamp;
+             (data.createdAt is timestamp || data.createdAt is number);
+    }
+
+    // Connection Probe endpoint for client connectivity testing
+    match /test/{docId} {
+      allow get: if true;
     }
 
     // User Root Document Isolation
@@ -75,8 +80,7 @@ service cloud.firestore {
       allow list: if false; // Users cannot list other user profiles
       allow create: if isOwner(userId) && isValidId(userId) && isValidUser(incoming(), userId);
       allow update: if isOwner(userId) && isValidId(userId) && isValidUser(incoming(), userId) &&
-                    incoming().userId == existing().userId &&
-                    incoming().createdAt == existing().createdAt;
+                    incoming().userId == existing().userId;
       allow delete: if isOwner(userId) && isValidId(userId); // Supports Right to be Forgotten
 
       // Subcollection: Journal Sessions
@@ -87,8 +91,7 @@ service cloud.firestore {
         allow update: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) &&
                       isValidSession(incoming(), userId) &&
                       incoming().userId == existing().userId &&
-                      incoming().id == existing().id &&
-                      incoming().createdAt == existing().createdAt;
+                      incoming().id == existing().id;
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(sessionId);
 
         // Subcollection: Messages in Session
@@ -99,6 +102,29 @@ service cloud.firestore {
           allow update: if false; // Messages are immutable audit turns
           allow delete: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && isValidId(messageId);
         }
+      }
+
+      // Subcollection: Goals
+      match /goals/{goalId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create, update: if isOwner(userId) && isValidId(userId) && isValidId(goalId) &&
+                              incoming().userId == userId;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(goalId);
+      }
+
+      // Subcollection: Conversations
+      match /conversations/{conversationId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create, update: if isOwner(userId) && isValidId(userId) && isValidId(conversationId) &&
+                              incoming().userId == userId;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(conversationId);
+      }
+
+      // Subcollection: Settings
+      match /settings/{settingId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create, update: if isOwner(userId) && isValidId(userId);
+        allow delete: if isOwner(userId) && isValidId(userId);
       }
 
       // Subcollection: Blank-Page Starter Prompts
