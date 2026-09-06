@@ -137,6 +137,11 @@ service cloud.firestore {
                       incoming().userId == existing().userId;
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(promptId);
       }
+
+      // Subcollection: User Interactions (Evaluation & Challenge Compliance)
+      match /interactions/{interactionId} {
+        allow read, write: if isOwner(userId);
+      }
     }
   }
 }

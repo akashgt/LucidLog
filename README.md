@@ -52,170 +52,144 @@ In high-velocity leadership and knowledge work, daily cognitive friction leads t
 
 ### 2.1 End-to-End System Architecture
 
-```mermaid
-flowchart TB
-    subgraph Client["Client Browser (React 19 + Tailwind CSS + Web Speech API)"]
-        UI[User Interface & Dashboard]
-        Speech[Web Speech Recognition Engine]
-        AuthClient[Firebase Auth / Sandbox JWT Client]
-        Telemetry[Cognitive Telemetry Visualizer]
-    end
-
-    subgraph Gateway["Google Cloud Run (Express API Gateway - Port 3000)"]
-        Parser[Defensive JSON Body Parser & Sanitizer]
-        AuthMiddleware[Bearer JWT & Auth Token Validator]
-        Sanitizer[Prompt Injection & Untrusted Input Filter]
-        Router[Cognitive & Session Service Router]
-    end
-
-    subgraph Security["Google Cloud Security & Credentials"]
-        SecretMgr[Google Cloud Secret Manager: GEMINI_API_KEY]
-        IAM[Cloud IAM: roles/secretmanager.secretAccessor]
-    end
-
-    subgraph AI["Google DeepMind Gemini Multi-Model Matrix"]
-        M1[Primary: gemini-3.6-flash]
-        M2[HA Fallback: gemini-3.1-flash-lite]
-        M3[Alias: gemini-flash-latest]
-        M4[Reasoning Fallback: gemini-3.7-flash]
-        M5[Deep Pro: gemini-2.5-pro]
-    end
-
-    subgraph DB["Cloud Firestore (Native Mode / Production Rules)"]
-        UserDoc[users/{userId} / Profile & Preferences]
-        SessDoc[users/{userId}/sessions/{sessionId}]
-        MsgDoc[users/{userId}/sessions/{sessionId}/messages/{msgId}]
-        PromptDoc[users/{userId}/prompts/{promptId}]
-    end
-
-    UI -->|Voice Stream| Speech
-    Speech -->|Transcribed Text| UI
-    UI -->|HTTPS Request + Bearer JWT| AuthMiddleware
-    AuthClient -->|ID Token / JWT| AuthMiddleware
-    AuthMiddleware --> Parser
-    Parser --> Sanitizer
-    Sanitizer --> Router
-
-    Router <-->|Dynamic Secret Retrieval| SecretMgr
-    IAM -.->|Authorizes Access| Gateway
-
-    Router -->|1. Primary Attempt| M1
-    M1 -.->|On 429 / 503 / Failover| M2
-    M2 -.->|Failover| M3
-    M3 -.->|Failover| M4
-    M4 -.->|Failover| M5
-
-    Router <-->|Owner-Bound Read/Write| DB
-    DB -.->|Enforces Security Rules| UserDoc
-    UserDoc --- SessDoc
-    SessDoc --- MsgDoc
-    UserDoc --- PromptDoc
-
-    Router -->|Structured JSON Response + Metrics| Telemetry
-    Telemetry --> UI
+```text
++---------------------------------------------------------------------------------------------------+
+|                     CLIENT BROWSER (React 19 + Tailwind CSS + Web Speech API)                     |
+|  [User Interface & Dashboard] <---> [Web Speech Recognition Engine] <---> [Cognitive Telemetry]   |
+|  [Firebase Auth / Sandbox JWT Client]                                                            |
++-------------------------------------------------+-------------------------------------------------+
+                                                  | HTTPS Requests + Bearer JWT
+                                                  v
++---------------------------------------------------------------------------------------------------+
+|                        GOOGLE CLOUD RUN (Express API Gateway - Port 3000)                         |
+|  [Auth Middleware (Bearer JWT & Token Validator)]                                                 |
+|     │                                                                                             |
+|     ▼                                                                                             |
+|  [Defensive JSON Body Parser & Sanitizer]                                                         |
+|     │                                                                                             |
+|     ▼                                                                                             |
+|  [Sanitizer (Prompt Injection Filter)]                                                            |
+|     │                                                                                             |
+|     ▼                                                                                             |
+|  [Cognitive & Session Service Router] <==== (IAM Authorized) ====> [Google Cloud Secret Manager]  |
+|     │                                                              (GEMINI_API_KEY)               |
+|     ├──────────────────────────────────────┬──────────────────────────────────────┐               |
+|     │                                      │                                      │               |
+|     ▼                                      ▼                                      ▼               |
+| [Owner-Bound Path CRUD]             [Gemini Fallback Ladder]             [Structured Telemetry]   |
++─────┼──────────────────────────────────────┼──────────────────────────────────────┼───────────────+
+      │                                      │                                      │
+      ▼                                      ▼                                      ▼
++-----------------------------+  +-------------------------------------+  +-------------------------+
+|    CLOUD FIRESTORE (Native) |  |   DEEPMIND GEMINI MODEL MATRIX      |  | Real-Time Client Charts |
+| users/{userId}              |  | 1. Primary: gemini-3.6-flash        |  |  - Cognitive Latency    |
+|   ├── /sessions/{sessionId} |  | 2. HA Fallback: gemini-3.1-flash-lite| |  - Token Usage Metrics   |
+|   │     └── /messages/{id}  |  | 3. Dynamic: gemini-flash-latest     |  |  - Sentiment Momentum   |
+|   └── /prompts/{promptId}   |  | 4. Reasoning: gemini-3.7-flash      |  |  - Category Tag Cloud   |
+|                             |  | 5. Deep Pro: gemini-2.5-pro         |  |                         |
++-----------------------------+  +-------------------------------------+  +-------------------------+
 ```
 
 ---
 
 ### 2.2 User Interaction & Cognitive Loop Flow
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User as User / Leader
-    participant App as LucidLog UI (Browser)
-    participant Speech as Web Speech API
-    participant Server as Express Gateway (Cloud Run)
-    participant Gemini as Gemini AI Engine
-    participant DB as Cloud Firestore
-
-    User->>App: Clicks "Sign In with Google" or "Enter Sandbox"
-    App->>Server: Exchange Bearer JWT & establish session
-    Server-->>App: Return user profile, preferences & session history
-
-    alt Blank Page Paralysis (Prompt Starter)
-        User->>App: Clicks proactive prompt (e.g. #Strategy)
-        App->>App: Auto-populates input buffer
-    else Voice Reflection
-        User->>Speech: Speaks thought stream
-        Speech-->>App: Real-time speech-to-text transcription
-    end
-
-    User->>App: Submits reflection thought
-    App->>DB: Persist user message (Client-side owner path)
-    App->>Server: POST /api/chat { prompt, history, model, blueprint }
-    Server->>Server: Sanitize input (neutralize prompt injection)
-    Server->>Gemini: generateContentWithFallback()
-    Gemini-->>Server: Return cognitive thought partner response
-    Server->>Gemini: POST /api/synthesize (Summary, Tags, Sentiment)
-    Gemini-->>Server: Structured JSON { summary, tags, sentimentScore }
-    Server-->>App: HTTP 200 { reply, metrics, telemetry }
-    App->>DB: Persist AI response & updated session telemetry
-    App-->>User: Renders thought response & real-time cognitive charts
+```text
+[User / Leader]          [LucidLog UI (Browser)]        [Express Gateway (Cloud Run)]     [Gemini AI / Firestore]
+      │                            │                                  │                         │
+      │─── 1. Authenticate ───────>│                                  │                         │
+      │    (Google Auth / Sandbox) │─── 2. Exchange Bearer JWT ──────>│                         │
+      │                            │<── 3. Return Profile & Data ─────│                         │
+      │                            │                                  │                         │
+      │─── 4. Voice / Text Input ─>│                                  │                         │
+      │    (or Prompt Starter)     │─── 5. Write User Message ────────────────────────────────>│ (Firestore DB)
+      │                            │                                  │                         │
+      │                            │─── 6. POST /api/chat ───────────>│                         │
+      │                            │    { prompt, history, model }    │─── 7. Sanitize Input ───┤
+      │                            │                                  │─── 8. Resilient Call ──>│ (Gemini Engine)
+      │                            │                                  │<── 9. Thought Response ─│
+      │                            │                                  │                         │
+      │                            │                                  │─── 10. POST /synthesize>│
+      │                            │                                  │<── 11. Structured JSON ─│
+      │                            │<── 12. HTTP 200 (Reply & Metrics)│                         │
+      │                            │                                                            │
+      │                            │─── 13. Persist AI Response & Telemetry ───────────────────>│ (Firestore DB)
+      │<── 14. Render Response & ──│                                                            │
+      │        Cognitive Insights  │                                                            │
 ```
 
 ---
 
 ### 2.3 Gemini Resilient Multi-Model Fallback Ladder Engine
 
-```mermaid
-flowchart TD
-    Start([Incoming AI Request: /api/chat, /api/synthesize, /api/prompts]) --> Sanitize[Sanitize & Strip Prompt Injections]
-    Sanitize --> FetchSecret[Fetch GEMINI_API_KEY from Cloud Secret Manager]
-    FetchSecret --> InitClient[Initialize GoogleGenAI Client]
-
-    InitClient --> TryM1[Attempt 1: User Selected or Default 'gemini-3.6-flash']
-    TryM1 -->|Success 200| ReturnResp[Return Response & Telemetry Metrics]
-    
-    TryM1 -->|429 Rate Limit / 503 Unavailable / Error| Log1[Log Warning & Cascade]
-    Log1 --> TryM2[Attempt 2: 'gemini-3.1-flash-lite']
-    TryM2 -->|Success 200| ReturnResp
-    
-    TryM2 -->|Error / Timeout| Log2[Log Warning & Cascade]
-    Log2 --> TryM3[Attempt 3: 'gemini-flash-latest']
-    TryM3 -->|Success 200| ReturnResp
-    
-    TryM3 -->|Error / Timeout| Log3[Log Warning & Cascade]
-    Log3 --> TryM4[Attempt 4: 'gemini-3.7-flash']
-    TryM4 -->|Success 200| ReturnResp
-    
-    TryM4 -->|Error / Timeout| Log4[Log Warning & Cascade]
-    Log4 --> TryM5[Attempt 5: 'gemini-2.5-pro']
-    TryM5 -->|Success 200| ReturnResp
-
-    TryM5 -->|All Models Failed| SafeFallback[Execute Defensive Local JSON Cache Fallback]
-    SafeFallback --> ReturnResp
+```text
+[Incoming AI Request: /api/chat, /api/synthesize, /api/prompts]
+   │
+   ▼
+[Sanitize & Strip Prompt Injections via sanitizeInput()]
+   │
+   ▼
+[Retrieve GEMINI_API_KEY from Google Cloud Secret Manager]
+   │
+   ▼
+[Initialize GoogleGenAI Client (@google/genai SDK)]
+   │
+   ├─► [Attempt 1: gemini-3.6-flash] ──────── (Success 200) ────────► [Return Response]
+   │         │
+   │         ▼ (429 Rate Limit / 503 Unavailable / Error)
+   │
+   ├─► [Attempt 2: gemini-3.1-flash-lite] ─── (Success 200) ────────► [Return Response]
+   │         │
+   │         ▼ (Error / Timeout)
+   │
+   ├─► [Attempt 3: gemini-flash-latest] ───── (Success 200) ────────► [Return Response]
+   │         │
+   │         ▼ (Error / Timeout)
+   │
+   ├─► [Attempt 4: gemini-3.7-flash] ──────── (Success 200) ────────► [Return Response]
+   │         │
+   │         ▼ (Error / Timeout)
+   │
+   ├─► [Attempt 5: gemini-2.5-pro] ────────── (Success 200) ────────► [Return Response]
+   │         │
+   │         ▼ (All 5 Cloud Models Unavailable)
+   │
+   └─► [Defensive Local Synthesis Cache Fallback] ──────────────────► [Return Response]
 ```
 
 ---
 
 ### 2.4 Zero-Trust Multi-Tenant Path Isolation & Firestore Rules Flow
 
-```mermaid
-flowchart TD
-    Req([Firestore DB Read / Write Request]) --> AuthCheck{Is request.auth != null?}
-    
-    AuthCheck -->|No / Anonymous unauthenticated| DenyCatchAll[DENY 403: Catch-All Security Policy]
-    
-    AuthCheck -->|Yes: request.auth.uid exists| CheckPath{Target Document Path?}
-    
-    CheckPath -->|/users/{userId}| OwnerCheck1{request.auth.uid == userId?}
-    CheckPath -->|/users/{userId}/sessions/{sessionId}| OwnerCheck2{request.auth.uid == userId?}
-    CheckPath -->|/users/{userId}/sessions/{sessionId}/messages/{msgId}| OwnerCheck3{request.auth.uid == userId?}
-    CheckPath -->|/users/{userId}/prompts/{promptId}| OwnerCheck4{request.auth.uid == userId?}
-    CheckPath -->|Any other collection| DenyCatchAll
-
-    OwnerCheck1 -->|True| Allow1[ALLOW: Get, Create, Update, Delete]
-    OwnerCheck1 -->|False / Cross-Tenant| Deny1[DENY: Unauthorized Multi-Tenant Snooping]
-
-    OwnerCheck2 -->|True| Allow2[ALLOW: Read, Write]
-    OwnerCheck2 -->|False| Deny2[DENY: Cross-User Session Access Forbidden]
-
-    OwnerCheck3 -->|True| Allow3[ALLOW: Read, Create, Delete - Update Disabled for Audit Integrity]
-    OwnerCheck3 -->|False| Deny3[DENY]
-
-    OwnerCheck4 -->|True| Allow4[ALLOW: Read, Write]
-    OwnerCheck4 -->|False| Deny4[DENY]
+```text
+[Firestore Read / Write Request]
+   │
+   ▼
+[Check: request.auth != null ?]
+   ├── NO / Anonymous ──► [DENY (403 Forbidden: Catch-All Security Policy)]
+   │
+   └── YES (Valid request.auth.uid)
+        │
+        ▼
+   [Evaluate Target Document Path]
+        │
+        ├── /users/{userId}
+        │     └── request.auth.uid == userId ? ──► YES: [ALLOW: get, create, update, delete]
+        │                                      ──► NO : [DENY: Cross-Tenant Snooping Blocked]
+        │
+        ├── /users/{userId}/sessions/{sessionId}
+        │     └── request.auth.uid == userId ? ──► YES: [ALLOW: read, write]
+        │                                      ──► NO : [DENY: Unauthorized Session Access]
+        │
+        ├── /users/{userId}/sessions/{sessionId}/messages/{msgId}
+        │     └── request.auth.uid == userId ? ──► YES: [ALLOW: read, create, delete (update=false)]
+        │                                      ──► NO : [DENY: Audit Log Tampering Blocked]
+        │
+        ├── /users/{userId}/prompts/{promptId}
+        │     └── request.auth.uid == userId ? ──► YES: [ALLOW: read, write]
+        │                                      ──► NO : [DENY: Prompt Access Blocked]
+        │
+        └── Any other collection / root query ──► [DENY: Default-Deny Catch-All]
 ```
 
 ---
@@ -261,27 +235,35 @@ lucidlog/
 ├── package.json                     # Unified scripts & project dependencies
 ├── server.ts                        # Express API Gateway, Secret Manager & Gemini Engine
 ├── tsconfig.json                    # TypeScript strict compiler configuration
-├── vite.config.ts                   # Vite + Tailwind CSS 4 build configuration
+├── vite.config.ts                   # Vite + Tailwind CSS build configuration
 │
 ├── src/
 │   ├── main.tsx                     # Frontend entrypoint
 │   ├── App.tsx                      # Root application layout & state orchestrator
-│   ├── index.css                    # Tailwind CSS v4 design tokens & layout directives
+│   ├── index.css                    # Tailwind CSS design tokens & layout directives
 │   │
 │   ├── components/
-│   │   ├── AccountSelectorModal.tsx # Multi-account switcher & tenant identity manager
-│   │   ├── CognitiveEngineTelemetry.tsx # Real-time latency, token usage & sentiment metrics
+│   │   ├── AIConversationsView.tsx  # Multi-turn conversational AI cognitive coaching
+│   │   ├── AuthModal.tsx            # GIS Google Identity One-Tap & Popup auth modal
 │   │   ├── ConstitutionModal.tsx    # 4 Zero-Trust architectural principles modal
-│   │   ├── Dashboard.tsx            # Main interactive journal, voice input & chat workspace
-│   │   ├── LandingPage.tsx          # High-contrast hero, features & architecture explorer
-│   │   ├── ModelSelector.tsx        # Dynamic Gemini model switcher (Flash, Lite, Pro, 3.7)
-│   │   ├── Navbar.tsx               # Header with auth status, threat model & export buttons
-│   │   ├── SecurityBadge.tsx        # Real-time zero-trust security & token status pill
-│   │   ├── SessionArchiveView.tsx   # Searchable historical reflection sessions & filter
+│   │   ├── DashboardView.tsx        # Executive dashboard, insights & active session starter
+│   │   ├── GoalsView.tsx            # Strategic goals & cognitive milestones tracker
+│   │   ├── Header.tsx               # Top header bar with model switcher & user profile
+│   │   ├── HistoryView.tsx          # Searchable historical reflection sessions & filter
+│   │   ├── InsightsReviewView.tsx   # Cognitive sentiment review & reflection analysis
+│   │   ├── NeuralFlowModal.tsx      # Neural flow cognitive session controller
+│   │   ├── NeuralFlowVisualizer.tsx # Real-time audio waveform & voice visualizer
+│   │   ├── NewJournalView.tsx       # Live journal editor with voice transcription
+│   │   ├── QuickTalkModal.tsx       # Rapid voice recording & reflection prompt modal
+│   │   ├── SettingsView.tsx         # Account preferences, Danger Zone & GDPR wipe
+│   │   ├── Sidebar.tsx              # Persistent left navigation sidebar
 │   │   └── ThreatModelModal.tsx     # 5-Zone threat mitigation matrix inspection modal
 │   │
 │   ├── context/
 │   │   └── AuthContext.tsx          # Unified Firebase Google Auth & Sandbox JWT context
+│   │
+│   ├── data/
+│   │   └── reflectionBlueprints.ts  # Pre-configured cognitive frameworks & prompts
 │   │
 │   ├── services/
 │   │   ├── firebase.ts              # Firebase app initialization, Auth & Firestore DB instance
@@ -506,11 +488,15 @@ Deploy the hardened, owner-bound security rules to ensure multi-tenant isolation
 firebase deploy --only firestore:rules
 ```
 
-*The complete ruleset deployed:*
+*The complete ruleset supporting user data isolation:*
 ```javascript
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /users/{userId}/interactions/{interactionId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
     // Default-deny catch-all
     match /{document=**} {
       allow read, write: if false;
