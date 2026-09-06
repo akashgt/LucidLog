@@ -36,7 +36,7 @@ const MainAppLayout: React.FC = () => {
     'dashboard' | 'new_journal' | 'history' | 'conversations' | 'insights' | 'goals' | 'settings'
   >('dashboard');
 
-  const [selectedModel, setSelectedModel] = useState<GeminiModelId>('gemini-3.6-flash');
+  const [selectedModel, setSelectedModel] = useState<GeminiModelId>('gemini-2.5-flash');
   const [searchQuery, setSearchQuery] = useState('');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isQuickTalkOpen, setIsQuickTalkOpen] = useState(false);
@@ -104,11 +104,14 @@ const MainAppLayout: React.FC = () => {
     }
   };
 
+  // Synchronize state when active user changes or logs out (OWASP A01 Data Isolation)
   useEffect(() => {
-    if (user) {
-      refreshAllData();
-    }
-  }, [user]);
+    setSessions([]);
+    setGoals([]);
+    setConversations([]);
+    setActiveConversationId(null);
+    refreshAllData();
+  }, [user?.uid]);
 
   // Session Handlers
   const handleSaveSession = async (sessionData: Partial<JournalSession>) => {
@@ -226,6 +229,21 @@ const MainAppLayout: React.FC = () => {
 
   // Goal Handlers
   const handleCreateGoal = async (goalData: Partial<GoalItem>) => {
+    const tempId = goalData.id || `goal_${Date.now()}`;
+    const optimisticGoal: GoalItem = {
+      id: tempId,
+      userId: user?.uid || 'usr_guest',
+      title: goalData.title || 'New Goal',
+      description: goalData.description || '',
+      status: goalData.status || 'in_progress',
+      milestones: goalData.milestones || [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    // Immediately reflect in UI
+    setGoals((prev) => [optimisticGoal, ...prev]);
+
     try {
       const token = await getIdToken();
       const res = await fetch('/api/goals', {
@@ -240,8 +258,10 @@ const MainAppLayout: React.FC = () => {
       if (res.ok) {
         const data = await res.json();
         if (data.goal) {
-          setGoals((prev) => [data.goal, ...prev]);
+          setGoals((prev) => prev.map((g) => (g.id === tempId ? data.goal : g)));
         }
+      } else {
+        console.warn('Failed to persist goal on server, keeping local optimistic state');
       }
     } catch (err) {
       console.error('Failed to create goal:', err);
@@ -465,6 +485,8 @@ const MainAppLayout: React.FC = () => {
       {/* Left Persistent Navigation Sidebar */}
       <Sidebar
         activeTab={activeTab}
+        sessionsCount={sessions.length}
+        activeGoalsCount={goals.filter((g) => g.status === 'in_progress').length}
         onSelectTab={(tab) => {
           if (tab === 'new_journal') {
             setSessionToEdit(null);
@@ -540,6 +562,9 @@ const MainAppLayout: React.FC = () => {
                     }
                     setActiveTab(tab);
                   }}
+                  onOpenSession={handleOpenSessionInEditor}
+                  onToggleMilestone={handleToggleMilestone}
+                  onCreateGoal={handleCreateGoal}
                   onStartLogWithPrompt={handleStartLogWithPrompt}
                   onOpenQuickTalk={() => setIsQuickTalkOpen(true)}
                   onOpenNeuralFlowModal={() => setIsNeuralFlowModalOpen(true)}

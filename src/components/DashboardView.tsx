@@ -16,6 +16,13 @@ import {
   Share2,
   Cpu,
   Brain,
+  CheckCircle2,
+  Circle,
+  Plus,
+  Calendar,
+  ChevronRight,
+  X,
+  Loader2,
 } from 'lucide-react';
 import { JournalSession, GoalItem } from '../types/journal';
 import { useAuth } from '../context/AuthContext';
@@ -24,6 +31,9 @@ interface DashboardViewProps {
   sessions: JournalSession[];
   goals: GoalItem[];
   onSelectTab: (tab: any) => void;
+  onOpenSession?: (session: JournalSession) => void;
+  onToggleMilestone?: (goalId: string, milestoneId: string) => Promise<void>;
+  onCreateGoal?: (goal: Partial<GoalItem>) => Promise<void>;
   onStartLogWithPrompt: (promptText: string) => void;
   onOpenQuickTalk: () => void;
   onOpenNeuralFlowModal?: () => void;
@@ -33,11 +43,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   sessions,
   goals,
   onSelectTab,
+  onOpenSession,
+  onToggleMilestone,
+  onCreateGoal,
   onStartLogWithPrompt,
   onOpenQuickTalk,
   onOpenNeuralFlowModal,
 }) => {
-  const { user } = useAuth();
+  const { user, getIdToken } = useAuth();
   const displayName = user?.displayName || (user?.email ? user.email.split('@')[0] : 'Writer');
   const firstName = displayName.split(' ')[0] || 'Writer';
 
@@ -86,16 +99,50 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [currentPromptIndex, setCurrentPromptIndex] = useState(0);
   const [isRefreshingPrompt, setIsRefreshingPrompt] = useState(false);
 
+  // Quick goal creation state
+  const [showQuickGoalModal, setShowQuickGoalModal] = useState(false);
+  const [quickGoalTitle, setQuickGoalTitle] = useState('');
+  const [quickGoalDesc, setQuickGoalDesc] = useState('');
+  const [quickGoalMilestone, setQuickGoalMilestone] = useState('');
+  const [isSavingGoal, setIsSavingGoal] = useState(false);
+
+  const handleSaveQuickGoal = async () => {
+    if (!quickGoalTitle.trim() || !onCreateGoal) return;
+    setIsSavingGoal(true);
+    try {
+      const milestones = quickGoalMilestone.trim()
+        ? [{ id: `m_${Date.now()}_0`, text: quickGoalMilestone.trim(), completed: false }]
+        : [];
+
+      await onCreateGoal({
+        title: quickGoalTitle.trim(),
+        description: quickGoalDesc.trim(),
+        status: 'in_progress',
+        milestones,
+      });
+
+      setQuickGoalTitle('');
+      setQuickGoalDesc('');
+      setQuickGoalMilestone('');
+      setShowQuickGoalModal(false);
+    } catch (err) {
+      console.error('Failed to create goal from dashboard:', err);
+    } finally {
+      setIsSavingGoal(false);
+    }
+  };
+
   const activePrompt = promptsList[currentPromptIndex];
 
   const handleNextPrompt = async () => {
     setIsRefreshingPrompt(true);
     try {
+      const token = await getIdToken();
       const res = await fetch('/api/prompts/refresh', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token'}`,
+          Authorization: `Bearer ${token || (user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token')}`,
         },
         body: JSON.stringify({ theme: 'deep clarity, strategic leverage, and mindfulness' }),
       });
@@ -276,6 +323,203 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
+      {/* Dynamic Sections: Recent Saved Entries & Active Goals & Milestones */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Recent Saved Entries Section (7 cols) */}
+        <div className="lg:col-span-7 p-5 rounded-2xl bg-white dark:bg-[#111622] border border-zinc-200/90 dark:border-zinc-800/80 shadow-2xs flex flex-col justify-between space-y-4">
+          <div>
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800/80">
+              <div className="flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <h3 className="text-sm font-serif font-bold text-zinc-900 dark:text-zinc-100">
+                  Recent Saved Entries
+                </h3>
+                {sessions.length > 0 && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-semibold">
+                    {sessions.length} total
+                  </span>
+                )}
+              </div>
+              <button
+                id="view-all-saved-entries-btn"
+                onClick={() => onSelectTab('history')}
+                className="flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition cursor-pointer"
+              >
+                <span>View in Archive</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {sessions.length === 0 ? (
+              <div className="py-8 text-center space-y-3">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  You haven't recorded any entries yet. Save your first reflection!
+                </p>
+                <button
+                  id="dashboard-write-first-entry-btn"
+                  onClick={() => onSelectTab('new_journal')}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer"
+                >
+                  <PenSquare className="w-3.5 h-3.5" />
+                  <span>Start New Entry</span>
+                </button>
+              </div>
+            ) : (
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800/60 mt-1">
+                {sessions.slice(0, 3).map((session) => (
+                  <div
+                    key={session.id}
+                    id={`recent-entry-item-${session.id}`}
+                    onClick={() => (onOpenSession ? onOpenSession(session) : onSelectTab('history'))}
+                    className="py-3 px-2 -mx-2 rounded-xl hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition cursor-pointer group flex items-start justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-xs sm:text-sm font-serif font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition truncate">
+                          {session.title || 'Untitled LucidLog'}
+                        </h4>
+                        {session.mood && (
+                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 shrink-0 font-medium capitalize">
+                            {session.mood}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-2 leading-relaxed">
+                        {session.coreInsight || session.summary || session.content?.slice(0, 140) || 'No preview text.'}
+                      </p>
+                      <div className="flex items-center gap-3 text-[10px] text-zinc-400 pt-0.5">
+                        <span className="flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          {new Date(session.createdAt || Date.now()).toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                          })}
+                        </span>
+                        <span>•</span>
+                        <span>{session.wordCount || 0} words</span>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition shrink-0 mt-1" />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Active Goals & Milestones Section (5 cols) */}
+        <div className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-[#111622] border border-zinc-200/90 dark:border-zinc-800/80 shadow-2xs flex flex-col justify-between space-y-4">
+          <div>
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800/80">
+              <div className="flex items-center gap-2">
+                <Target className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <h3 className="text-sm font-serif font-bold text-zinc-900 dark:text-zinc-100">
+                  Active Goals
+                </h3>
+                {activeGoalsCount > 0 && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-semibold">
+                    {activeGoalsCount} active
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {onCreateGoal && (
+                  <button
+                    id="dashboard-new-goal-modal-btn"
+                    onClick={() => setShowQuickGoalModal(true)}
+                    className="flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>New Goal</span>
+                  </button>
+                )}
+                <button
+                  id="dashboard-view-all-goals-btn"
+                  onClick={() => onSelectTab('goals')}
+                  className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition cursor-pointer flex items-center gap-1"
+                >
+                  <span>All</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+
+            {goals.length === 0 ? (
+              <div className="py-8 text-center space-y-3">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  No goals set yet. Break your intentions into tangible milestones!
+                </p>
+                {onCreateGoal && (
+                  <button
+                    id="dashboard-create-first-goal-btn"
+                    onClick={() => setShowQuickGoalModal(true)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Set Up New Goal</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3 mt-3">
+                {goals.filter((g) => g.status === 'in_progress').slice(0, 3).map((goal) => {
+                  const totalM = goal.milestones.length;
+                  const completedM = goal.milestones.filter((m) => m.completed).length;
+                  const pct = totalM > 0 ? Math.round((completedM / totalM) * 100) : 0;
+                  return (
+                    <div
+                      key={goal.id}
+                      id={`dashboard-goal-item-${goal.id}`}
+                      className="p-3 rounded-xl bg-zinc-50/70 dark:bg-zinc-800/40 border border-zinc-200/70 dark:border-zinc-700/50 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-serif font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                          {goal.title}
+                        </span>
+                        <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 shrink-0 font-medium">
+                          {completedM}/{totalM} ({pct}%)
+                        </span>
+                      </div>
+
+                      {/* Progress bar */}
+                      <div className="w-full h-1.5 bg-zinc-200 dark:bg-zinc-700 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+
+                      {/* Top milestone checkoffs */}
+                      {goal.milestones.length > 0 && (
+                        <div className="space-y-1 pt-1">
+                          {goal.milestones.slice(0, 2).map((m) => (
+                            <button
+                              key={m.id}
+                              id={`toggle-milestone-${goal.id}-${m.id}`}
+                              onClick={() => onToggleMilestone && onToggleMilestone(goal.id, m.id)}
+                              className="w-full flex items-center gap-2 text-left text-[11px] text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100 transition cursor-pointer group"
+                            >
+                              {m.completed ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                              ) : (
+                                <Circle className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 shrink-0" />
+                              )}
+                              <span className={`truncate ${m.completed ? 'line-through text-zinc-400 dark:text-zinc-500' : ''}`}>
+                                {m.text}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
       {/* 2 Bottom Cards: Dynamic Mindset Inquiry & Gemini Synthesis */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
         {/* Mindset Prompt Card (7 cols) */}
@@ -377,6 +621,100 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="text-xs font-semibold text-cyan-400 group-hover:text-cyan-300 flex items-center gap-1">
                 Tune Topology <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
               </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Goal Creation Modal */}
+      {showQuickGoalModal && (
+        <div
+          id="dashboard-quick-goal-modal-backdrop"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            id="dashboard-quick-goal-modal"
+            className="w-full max-w-md bg-white dark:bg-[#111622] rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6 space-y-4 animate-in fade-in zoom-in-95"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800/80">
+              <div className="flex items-center gap-2">
+                <Target className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <h3 className="text-base font-serif font-bold text-zinc-900 dark:text-zinc-100">
+                  Set Up New Goal
+                </h3>
+              </div>
+              <button
+                id="close-quick-goal-modal-btn"
+                onClick={() => setShowQuickGoalModal(false)}
+                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 block mb-1">
+                  Goal Title *
+                </label>
+                <input
+                  id="quick-goal-title-input"
+                  type="text"
+                  value={quickGoalTitle}
+                  onChange={(e) => setQuickGoalTitle(e.target.value)}
+                  placeholder="e.g. 90-Minute Morning Deep Work Focus"
+                  className="w-full h-9 px-3 text-xs sm:text-sm bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/30"
+                  autoFocus
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 block mb-1">
+                  Description / Intention (Optional)
+                </label>
+                <textarea
+                  id="quick-goal-desc-input"
+                  value={quickGoalDesc}
+                  onChange={(e) => setQuickGoalDesc(e.target.value)}
+                  rows={2}
+                  placeholder="Why is this goal important? What is the intended outcome?"
+                  className="w-full p-2.5 text-xs bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/30 resize-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 block mb-1">
+                  First Milestone (Optional)
+                </label>
+                <input
+                  id="quick-goal-milestone-input"
+                  type="text"
+                  value={quickGoalMilestone}
+                  onChange={(e) => setQuickGoalMilestone(e.target.value)}
+                  placeholder="e.g. Block 8:00am-9:30am on calendar tomorrow"
+                  className="w-full h-9 px-3 text-xs bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/30"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
+              <button
+                type="button"
+                onClick={() => setShowQuickGoalModal(false)}
+                className="h-8 px-3 rounded-lg text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                id="save-quick-goal-submit-btn"
+                type="button"
+                onClick={handleSaveQuickGoal}
+                disabled={!quickGoalTitle.trim() || isSavingGoal}
+                className="flex items-center gap-1.5 h-8 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+              >
+                {isSavingGoal && <Loader2 className="w-3 h-3 animate-spin" />}
+                <span>{isSavingGoal ? 'Saving Goal...' : 'Save & Show on Dashboard'}</span>
+              </button>
             </div>
           </div>
         </div>

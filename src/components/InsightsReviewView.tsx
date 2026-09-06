@@ -25,7 +25,7 @@ export const InsightsReviewView: React.FC<InsightsReviewViewProps> = ({
   sessions,
   onSelectTagFilter,
 }) => {
-  const { user } = useAuth();
+  const { user, getIdToken } = useAuth();
   const [isGeneratingReview, setIsGeneratingReview] = useState(false);
   const [activeReview, setActiveReview] = useState<WeeklyMonthlyReview | null>(null);
 
@@ -81,11 +81,12 @@ export const InsightsReviewView: React.FC<InsightsReviewViewProps> = ({
   const handleGenerateReview = async (type: 'weekly' | 'monthly') => {
     setIsGeneratingReview(true);
     try {
+      const token = await getIdToken();
       const res = await fetch('/api/insights/review', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token'}`,
+          Authorization: `Bearer ${token || (user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token')}`,
         },
         body: JSON.stringify({ type }),
       });

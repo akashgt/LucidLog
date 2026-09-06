@@ -13,6 +13,7 @@ export interface AuthContextType {
   loading: boolean;
   error: string | null;
   signInWithGoogle: () => Promise<void>;
+  handleGoogleCredential: (credentialJwt: string) => Promise<void>;
   signInAsDemo: () => Promise<void>;
   signInWithCustomIdentity: (email: string, displayName?: string) => Promise<void>;
   signOut: () => Promise<void>;

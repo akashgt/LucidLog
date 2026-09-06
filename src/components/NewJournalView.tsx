@@ -39,7 +39,7 @@ export const NewJournalView: React.FC<NewJournalViewProps> = ({
   onBack,
   onSelectTab,
 }) => {
-  const { user } = useAuth();
+  const { user, getIdToken } = useAuth();
   const { startInference, finishInference } = useNeuralTelemetry();
 
   const [id, setId] = useState<string>(sessionToEdit?.id || 'sess_' + Date.now());
@@ -134,11 +134,12 @@ export const NewJournalView: React.FC<NewJournalViewProps> = ({
     setIsSynthesizing(true);
     startInference(content.slice(0, 150), preferences?.aiModel || 'gemini-3.6-flash');
     try {
+      const token = await getIdToken();
       const res = await fetch('/api/synthesize', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token'}`,
+          Authorization: `Bearer ${token || (user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token')}`,
         },
         body: JSON.stringify({
           content,

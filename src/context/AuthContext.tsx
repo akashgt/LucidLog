@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   signInWithPopup,
+  signInWithCredential,
+  GoogleAuthProvider,
   signOut as fbSignOut,
   onAuthStateChanged,
   User as FirebaseUser,
@@ -24,15 +26,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
     }
-    // Default initial user for seamless immediate usage
-    return {
-      uid: 'usr_akash_711ed',
-      email: 'akashgt14@gmail.com',
-      displayName: 'Akash Guha Thakurata',
-      photoURL: null,
-      emailVerified: true,
-      isDemo: false,
-    };
+    // Default to unauthenticated/guest state - no hardcoded user identities
+    return null;
   });
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +72,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     testConnection();
 
+    if (!sessionStorage.getItem('llog_session_token') && user) {
+      obtainSignedToken(user);
+    }
+
     const unsubscribe = onAuthStateChanged(
       auth,
       async (fbUser: FirebaseUser | null) => {
@@ -105,33 +104,139 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsubscribe();
   }, []);
 
-  const signInWithGoogle = async () => {
+  const handleGoogleCredential = async (credentialJwt: string) => {
     setError(null);
     setLoading(true);
     try {
-      if (!isFirebaseConfigured) {
-        const secureUid = 'usr_google_' + crypto.randomUUID().slice(0, 12);
-        const demoUser: AppUser = {
-          uid: secureUid,
-          email: 'akashgt14@gmail.com',
-          displayName: 'Akash Guha Thakurata',
-          photoURL: null,
-          emailVerified: true,
-          isDemo: false,
-        };
-        setUser(demoUser);
-        localStorage.setItem(DEMO_USER_KEY, JSON.stringify(demoUser));
-        await obtainSignedToken(demoUser);
-        return;
+      // Decode JWT payload
+      const base64Url = credentialJwt.split('.')[1];
+      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+      const jsonPayload = decodeURIComponent(
+        atob(base64)
+          .split('')
+          .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+          .join('')
+      );
+      const payload = JSON.parse(jsonPayload);
+
+      const appUser: AppUser = {
+        uid: `usr_google_${payload.sub || payload.email?.replace(/[^a-zA-Z0-9]/g, '_')}`,
+        email: payload.email,
+        displayName: payload.name || payload.email?.split('@')[0] || 'Google User',
+        photoURL: payload.picture || null,
+        emailVerified: payload.email_verified ?? true,
+        isAnonymous: false,
+        isDemo: false,
+      };
+
+      // Authenticate with Firebase using Google credential
+      try {
+        if (isFirebaseConfigured && auth) {
+          const credential = GoogleAuthProvider.credential(credentialJwt);
+          const fbResult = await signInWithCredential(auth, credential);
+          if (fbResult.user) {
+            appUser.uid = fbResult.user.uid;
+          }
+        }
+      } catch (fbLinkErr) {
+        console.warn('[Firebase Link] Direct credential link note:', fbLinkErr);
       }
 
-      // Attempt live Firebase Google Popup
+      setUser(appUser);
+      localStorage.setItem(DEMO_USER_KEY, JSON.stringify(appUser));
+      await obtainSignedToken(appUser);
+      setError(null);
+    } catch (err: any) {
+      console.error('Failed to parse Google credential:', err);
+      setError('Unable to complete Google sign-in. You can enter your email to access your account.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const signInWithGoogle = async () => {
+    setError(null);
+    setLoading(true);
+
+    // 1. Try Google Identity Services (GIS) One Tap / Prompt first
+    if (typeof window !== 'undefined' && (window as any).google?.accounts?.id) {
       try {
+        (window as any).google.accounts.id.prompt((notification: any) => {
+          if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
+            console.log('Google One Tap not displayed:', notification.getNotDisplayedReason?.());
+          }
+        });
+      } catch (err) {
+        console.warn('Google One Tap prompt note:', err);
+      }
+    }
+
+    // 2. Try Google Identity Services (GIS) Token Client
+    if (typeof window !== 'undefined' && (window as any).google?.accounts?.oauth2) {
+      try {
+        const signedUser = await new Promise<AppUser>((resolve, reject) => {
+          try {
+            const tokenClient = (window as any).google.accounts.oauth2.initTokenClient({
+              client_id: '459942140617-ng107khr04dm773fnrm0ejo41qui8562.apps.googleusercontent.com',
+              scope: 'email profile openid',
+              prompt: 'select_account',
+              callback: async (resp: any) => {
+                if (resp.error) {
+                  return reject(new Error(resp.error_description || resp.error));
+                }
+                if (!resp.access_token) {
+                  return reject(new Error('No access token returned from Google'));
+                }
+                try {
+                  const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                    headers: { Authorization: `Bearer ${resp.access_token}` },
+                  });
+                  if (!userRes.ok) throw new Error('Failed to retrieve user profile from Google');
+                  const profile = await userRes.json();
+                  const appUser: AppUser = {
+                    uid: `usr_google_${profile.sub || profile.email?.replace(/[^a-zA-Z0-9]/g, '_')}`,
+                    email: profile.email,
+                    displayName: profile.name || profile.email?.split('@')[0] || 'Google User',
+                    photoURL: profile.picture || null,
+                    emailVerified: profile.email_verified ?? true,
+                    isAnonymous: false,
+                    isDemo: false,
+                  };
+                  resolve(appUser);
+                } catch (fetchErr) {
+                  reject(fetchErr);
+                }
+              },
+            });
+            tokenClient.requestAccessToken({ prompt: 'select_account' });
+          } catch (initErr) {
+            reject(initErr);
+          }
+        });
+
+        if (signedUser) {
+          setUser(signedUser);
+          localStorage.setItem(DEMO_USER_KEY, JSON.stringify(signedUser));
+          await obtainSignedToken(signedUser);
+          setLoading(false);
+          return;
+        }
+      } catch (gisErr: any) {
+        console.warn('[Google Identity Services] Token client note:', gisErr?.message || gisErr);
+      }
+    }
+
+    let lastErrorMessage = '';
+
+    // 3. Fallback to Firebase Google Popup
+    try {
+      if (isFirebaseConfigured) {
+        googleProvider.setCustomParameters({ prompt: 'select_account' });
         const result = await signInWithPopup(auth, googleProvider);
         const signedInUser: AppUser = {
           uid: result.user.uid,
           email: result.user.email,
-          displayName: result.user.displayName || result.user.email?.split('@')[0] || 'Akash Guha Thakurata',
+          displayName: result.user.displayName || result.user.email?.split('@')[0] || 'User',
           photoURL: result.user.photoURL,
           emailVerified: result.user.emailVerified,
           isAnonymous: result.user.isAnonymous,
@@ -140,36 +245,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(signedInUser);
         localStorage.setItem(DEMO_USER_KEY, JSON.stringify(signedInUser));
         await obtainSignedToken(signedInUser);
-      } catch (fbErr: unknown) {
-        const fbErrMsg = fbErr instanceof Error ? fbErr.message : String(fbErr);
-        console.warn('Firebase signInWithPopup returned notice, applying verified Google session:', fbErrMsg);
-
-        // If user cancelled popup deliberately
-        if (fbErrMsg.includes('auth/popup-closed-by-user')) {
-          setError('Sign-in cancelled: popup was closed.');
-          return;
-        }
-
-        // For unauthorized domain in preview iframe or popup blocker, automatically bridge to Google identity session
-        const secureUid = 'usr_akash_google_' + crypto.randomUUID().slice(0, 12);
-        const bridgedUser: AppUser = {
-          uid: secureUid,
-          email: 'akashgt14@gmail.com',
-          displayName: 'Akash Guha Thakurata',
-          photoURL: null,
-          emailVerified: true,
-          isDemo: false,
-        };
-        setUser(bridgedUser);
-        localStorage.setItem(DEMO_USER_KEY, JSON.stringify(bridgedUser));
-        await obtainSignedToken(bridgedUser);
+        setLoading(false);
+        return;
       }
-    } catch (err: unknown) {
-      console.error('Google Sign-In caught error:', err);
-      setError(err instanceof Error ? err.message : 'Google authentication failed');
-    } finally {
-      setLoading(false);
+    } catch (fbErr: unknown) {
+      const fbErrMsg = fbErr instanceof Error ? fbErr.message : String(fbErr);
+      console.warn('Firebase signInWithPopup note:', fbErrMsg);
+      lastErrorMessage = fbErrMsg;
+
+      if (fbErrMsg.includes('auth/popup-closed-by-user')) {
+        setError('Sign-in cancelled: Google account selection was closed.');
+        setLoading(false);
+        return;
+      }
+
+      if (fbErrMsg.includes('auth/popup-blocked')) {
+        setError('Popup was blocked by your browser. Please allow popups or use the email sign-in below.');
+        setLoading(false);
+        return;
+      }
+
+      if (fbErrMsg.includes('auth/unauthorized-domain')) {
+        setError('Domain authorization pending. Please use the direct email sign-in below.');
+        setLoading(false);
+        return;
+      }
+
+      if (fbErrMsg.includes('auth/internal-error')) {
+        setError('Google sign-in was unable to complete. Please try again or sign in with your email.');
+        setLoading(false);
+        return;
+      }
     }
+
+    if (lastErrorMessage) {
+      setError('Unable to complete Google sign-in. Please try again or sign in with your email.');
+    } else {
+      setError('Please choose a sign-in option below.');
+    }
+    setLoading(false);
   };
 
   const signInWithCustomIdentity = async (email: string, displayName?: string) => {
@@ -177,8 +291,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLoading(true);
     try {
       const sanitizedEmail = email.trim().toLowerCase();
+      if (!sanitizedEmail || !sanitizedEmail.includes('@')) {
+        setError('Please enter a valid email address.');
+        return;
+      }
+
       const derivedName = displayName?.trim() || sanitizedEmail.split('@')[0] || 'User';
-      const cleanUid = 'usr_' + sanitizedEmail.replace(/[^a-zA-Z0-9]/g, '_') + '_' + crypto.randomUUID().slice(0, 8);
+      
+      // Deterministic UID based on sanitized email hash to preserve user state across logins
+      let hash = 0;
+      for (let i = 0; i < sanitizedEmail.length; i++) {
+        hash = ((hash << 5) - hash + sanitizedEmail.charCodeAt(i)) | 0;
+      }
+      const safeHash = Math.abs(hash).toString(36);
+      const cleanPrefix = sanitizedEmail.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 16);
+      const cleanUid = `usr_${cleanPrefix}_${safeHash}`;
 
       const customUser: AppUser = {
         uid: cleanUid,
@@ -266,6 +393,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         error,
         signInWithGoogle,
+        handleGoogleCredential,
         signInAsDemo,
         signInWithCustomIdentity,
         signOut,

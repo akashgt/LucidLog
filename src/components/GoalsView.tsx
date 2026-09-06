@@ -9,6 +9,7 @@ import {
   CheckSquare,
   Square,
   Sparkles,
+  Loader2,
 } from 'lucide-react';
 import { GoalItem, GoalMilestone } from '../types/journal';
 
@@ -27,6 +28,8 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'in_progress' | 'completed' | 'all'>('in_progress');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
   // New goal form state
   const [newTitle, setNewTitle] = useState('');
@@ -60,25 +63,35 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
   const handleSaveGoal = async () => {
     if (!newTitle.trim()) return;
 
-    const milestones: GoalMilestone[] = milestoneInputs
-      .filter((m) => m.trim())
-      .map((text, idx) => ({
-        id: `m_${Date.now()}_${idx}`,
-        text: text.trim(),
-        completed: false,
-      }));
+    setIsSubmitting(true);
+    try {
+      const milestones: GoalMilestone[] = milestoneInputs
+        .filter((m) => m.trim())
+        .map((text, idx) => ({
+          id: `m_${Date.now()}_${idx}`,
+          text: text.trim(),
+          completed: false,
+        }));
 
-    await onCreateGoal({
-      title: newTitle.trim(),
-      description: newDesc.trim(),
-      status: 'in_progress',
-      milestones,
-    });
+      await onCreateGoal({
+        title: newTitle.trim(),
+        description: newDesc.trim(),
+        status: 'in_progress',
+        milestones,
+      });
 
-    setNewTitle('');
-    setNewDesc('');
-    setMilestoneInputs(['', '']);
-    setShowCreateModal(false);
+      setNewTitle('');
+      setNewDesc('');
+      setMilestoneInputs(['', '']);
+      setShowCreateModal(false);
+      setActiveTab('in_progress');
+      setFeedbackMsg('New goal successfully created and displayed!');
+      setTimeout(() => setFeedbackMsg(null), 4000);
+    } catch (err) {
+      console.error('Failed to create goal:', err);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -103,6 +116,22 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
           <span>New Goal</span>
         </button>
       </div>
+
+      {/* Optional Feedback Alert */}
+      {feedbackMsg && (
+        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs flex items-center justify-between animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>{feedbackMsg}</span>
+          </div>
+          <button
+            onClick={() => setFeedbackMsg(null)}
+            className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-100"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 border-b border-zinc-200/80 dark:border-zinc-800/80 pb-3">
@@ -338,10 +367,11 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
               <button
                 id="save-new-goal-btn"
                 onClick={handleSaveGoal}
-                disabled={!newTitle.trim()}
-                className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                disabled={!newTitle.trim() || isSubmitting}
+                className="flex items-center gap-1.5 h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50"
               >
-                Save Goal
+                {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isSubmitting ? 'Saving...' : 'Save Goal'}</span>
               </button>
             </div>
           </div>

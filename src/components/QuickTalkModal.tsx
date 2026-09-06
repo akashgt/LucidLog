@@ -26,11 +26,11 @@ interface QuickTalkModalProps {
 }
 
 const AVAILABLE_MODELS: { id: GeminiModelId; name: string; tag: string }[] = [
+  { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', tag: 'Fast & High Quota' },
   { id: 'gemini-3.6-flash', name: 'Gemini 3.6 Flash', tag: 'Fast & Balanced' },
   { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', tag: 'Deep Reasoning' },
   { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite', tag: 'Ultra Low Latency' },
   { id: 'gemini-flash-latest', name: 'Gemini Flash Latest', tag: 'Dynamic Alias' },
-  { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', tag: 'Complex Synthesis' },
 ];
 
 export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
@@ -40,7 +40,7 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
   selectedModel,
   onModelChange,
 }) => {
-  const { user } = useAuth();
+  const { user, getIdToken } = useAuth();
   const { startInference, finishInference } = useNeuralTelemetry();
   const [activeModel, setActiveModel] = useState<GeminiModelId>(selectedModel || 'gemini-3.6-flash');
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
@@ -101,11 +101,12 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
     startInference(text, activeModel);
 
     try {
+      const token = await getIdToken();
       const res = await fetch('/api/conversations/quick/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token'}`,
+          Authorization: `Bearer ${token || (user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token')}`,
         },
         body: JSON.stringify({
           prompt: text,
@@ -138,27 +139,27 @@ export const QuickTalkModal: React.FC<QuickTalkModalProps> = ({
           promptTokens: data.promptTokens,
         });
       } else {
-        const fallbackMsg: ConversationMessage = {
+        const errData = await res.json().catch(() => ({}));
+        const errText = errData.error || `Server responded with status ${res.status}`;
+        const errorMsg: ConversationMessage = {
           id: `msg_${Date.now()}_a`,
           role: 'model',
-          content:
-            'When you reflect on this thought, what is the single underlying priority that matters most to you right now?',
+          content: `I encountered an unexpected issue while communicating with Gemini (${errText}). Please send your thought once more or select another model from the dropdown.`,
           timestamp: Date.now(),
-          model: `${activeModel} (Resilient Synthesis)`,
+          model: `${activeModel} (Notice)`,
         };
-        setMessages((prev) => [...prev, fallbackMsg]);
+        setMessages((prev) => [...prev, errorMsg]);
         finishInference({ modelUsed: activeModel });
       }
-    } catch {
-      const fallbackMsg: ConversationMessage = {
+    } catch (networkErr: any) {
+      const errorMsg: ConversationMessage = {
         id: `msg_${Date.now()}_a`,
         role: 'model',
-        content:
-          'Let us step back and look at the broader picture: what would a peaceful, grounded resolution to this look like?',
+        content: `Network connection issue (${networkErr?.message || 'Request timed out'}). Please check your connection and try sending your thought again.`,
         timestamp: Date.now(),
-        model: `${activeModel} (Resilient Synthesis)`,
+        model: `${activeModel} (Notice)`,
       };
-      setMessages((prev) => [...prev, fallbackMsg]);
+      setMessages((prev) => [...prev, errorMsg]);
       finishInference({ modelUsed: activeModel });
     } finally {
       setIsLoading(false);

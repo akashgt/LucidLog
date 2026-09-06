@@ -220,9 +220,18 @@ export const Header: React.FC<HeaderProps> = ({
               id="header-profile-avatar-btn"
               onClick={() => (onOpenAuthModal ? onOpenAuthModal() : onSelectTab && onSelectTab('settings'))}
               title={`Account (${user.email || displayName})`}
-              className="w-8 h-8 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center justify-center shadow-xs transition cursor-pointer shrink-0"
+              className="w-8 h-8 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center justify-center shadow-xs transition cursor-pointer shrink-0 overflow-hidden"
             >
-              {initial}
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={displayName}
+                  className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                initial
+              )}
             </button>
           ) : (
             <button

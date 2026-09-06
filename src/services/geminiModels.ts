@@ -2,6 +2,17 @@ import { GeminiModelOption, GeminiModelId } from '../types/journal';
 
 export const AVAILABLE_GEMINI_MODELS: GeminiModelOption[] = [
   {
+    id: 'gemini-2.5-flash',
+    name: 'Gemini 2.5 Flash',
+    shortName: 'Flash 2.5',
+    badge: 'High Reliability',
+    badgeColor: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
+    description: 'Rock-solid, highly available production model with generous free-tier throughput.',
+    latencyRating: 'Fast',
+    contextWindow: '1M tokens',
+    strengths: ['High Reliability', 'Generous Quota', 'Fluid Dialogue'],
+  },
+  {
     id: 'gemini-3.6-flash',
     name: 'Gemini 3.6 Flash',
     shortName: 'Flash 3.6',

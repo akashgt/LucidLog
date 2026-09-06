@@ -141,14 +141,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-                      {user.displayName || 'Akash Guha Thakurata'}
+                      {user.displayName || (user.email ? user.email.split('@')[0] : 'User')}
                     </p>
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold">
-                      Google OAuth
+                      {user.isDemo ? 'Demo Mode' : user.email?.includes('@gmail.com') ? 'Google Account' : 'Active Account'}
                     </span>
                   </div>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    {user.email || 'akashgt14@gmail.com'}
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono">
+                    {user.email || 'user@lucidlog.internal'}
                   </p>
                 </div>
               </div>

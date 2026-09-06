@@ -34,11 +34,11 @@ interface AIConversationsViewProps {
 }
 
 const AVAILABLE_MODELS: { id: GeminiModelId; name: string; tag: string }[] = [
+  { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', tag: 'Fast & High Quota' },
   { id: 'gemini-3.6-flash', name: 'Gemini 3.6 Flash', tag: 'Fast & Balanced' },
   { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', tag: 'Deep Reasoning' },
   { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite', tag: 'Ultra Low Latency' },
   { id: 'gemini-flash-latest', name: 'Gemini Flash Latest', tag: 'Dynamic Alias' },
-  { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', tag: 'Complex Synthesis' },
 ];
 
 export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
@@ -52,7 +52,7 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
   preferences,
   onUpdatePreferences,
 }) => {
-  const { user } = useAuth();
+  const { user, getIdToken } = useAuth();
   const { startInference, finishInference } = useNeuralTelemetry();
   const [currentModel, setCurrentModel] = useState<GeminiModelId>(selectedModel || 'gemini-3.6-flash');
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
@@ -106,11 +106,12 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
     startInference(textToSend, currentModel);
 
     try {
+      const token = await getIdToken();
       const res = await fetch(`/api/conversations/${activeConv.id}/chat`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token'}`,
+          Authorization: `Bearer ${token || (user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token')}`,
         },
         body: JSON.stringify({
           prompt: textToSend,
@@ -144,11 +145,12 @@ export const AIConversationsView: React.FC<AIConversationsViewProps> = ({
     activeConv.mode = mode;
     activeConv.title = `LucidLog (${mode})`;
     try {
+      const token = await getIdToken();
       await fetch('/api/conversations', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token'}`,
+          Authorization: `Bearer ${token || (user?.isDemo ? 'demo-jwt-token-for-' + user.uid : 'demo-jwt-token')}`,
         },
         body: JSON.stringify({
           id: activeConv.id,

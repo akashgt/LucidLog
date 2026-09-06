@@ -23,6 +23,7 @@ export interface MoodOption {
 }
 
 export type GeminiModelId =
+  | 'gemini-2.5-flash'
   | 'gemini-3.6-flash'
   | 'gemini-3.1-flash-lite'
   | 'gemini-flash-latest'

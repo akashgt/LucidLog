@@ -34,6 +34,8 @@ interface SidebarProps {
   onOpenNeuralFlowModal?: () => void;
   isOpenMobile?: boolean;
   onCloseMobile?: () => void;
+  sessionsCount?: number;
+  activeGoalsCount?: number;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -45,6 +47,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenNeuralFlowModal,
   isOpenMobile,
   onCloseMobile,
+  sessionsCount,
+  activeGoalsCount,
 }) => {
   const { user, signOut, signInWithGoogle } = useAuth();
 
@@ -64,7 +68,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: PenSquare,
       badge: 'WRITE',
     },
-    { id: 'history' as TabType, label: 'LucidLog Archive', icon: BookOpen },
+    {
+      id: 'history' as TabType,
+      label: 'Saved Entries (Archive)',
+      icon: BookOpen,
+      badge: typeof sessionsCount === 'number' && sessionsCount > 0 ? String(sessionsCount) : undefined,
+    },
     {
       id: 'conversations' as TabType,
       label: 'AI Dialogue Partner',
@@ -75,7 +84,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Insights & Review',
       icon: TrendingUp,
     },
-    { id: 'goals' as TabType, label: 'Goals & Milestones', icon: Target },
+    {
+      id: 'goals' as TabType,
+      label: 'Goals & Milestones',
+      icon: Target,
+      badge: typeof activeGoalsCount === 'number' && activeGoalsCount > 0 ? `${activeGoalsCount}` : undefined,
+    },
     { id: 'settings' as TabType, label: 'Settings', icon: Settings },
   ];
 
@@ -210,8 +224,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="flex items-center gap-2.5 min-w-0 pr-2 cursor-pointer hover:opacity-80 transition"
                 title="View Account Details"
               >
-                <div className="w-7 h-7 rounded-md bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 flex items-center justify-center font-bold text-xs shrink-0">
-                  {initial}
+                <div className="w-7 h-7 rounded-md bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={displayName}
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    initial
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
@@ -239,7 +262,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="w-full h-9 flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span>Sign In with Google</span>
+              <span>Sign In</span>
             </button>
           )}
         </div>
